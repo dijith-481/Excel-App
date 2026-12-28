@@ -1,10 +1,140 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
+import 'package:excelapp2025/features/discover/data/models/event_model.dart';
+import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/widgets/contact_sheet.dart';
 import 'package:excelapp2025/features/home/widgets/reach_us_sheet.dart';
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
+class _HighlightClip {
+  final String category;
+  final String title;
+  final String subtitle;
+  final String image;
+
+  const _HighlightClip({
+    required this.category,
+    required this.title,
+    required this.subtitle,
+    required this.image,
+  });
+}
+
+const List<_HighlightClip> _highlightClips = [
+  _HighlightClip(
+    category: 'Featured  •  Backstage',
+    title: 'Behind the Scenes',
+    subtitle: 'Late-night builds, stage rehearsals, and the crew bringing Excel 2026 to life.',
+    image: 'assets/images/bts.png',
+  ),
+  _HighlightClip(
+    category: 'Competition  •  CTF',
+    title: 'CyberQuest',
+    subtitle: 'Fast-paced security battles, flags, and midnight breakthroughs at MEC Kochi.',
+    image: 'assets/images/cyberquest.png',
+  ),
+  _HighlightClip(
+    category: 'Highlight  •  Launch',
+    title: 'Logo Launch',
+    subtitle: 'Unveiling the Multiverse identity for the 26th edition of Excel.',
+    image: 'assets/images/lol.png',
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Night',
+    title: 'Blinding Lights',
+    subtitle: 'Electric night concerts, laser rigs, and crowds lighting up the campus.',
+    image: 'assets/images/blindinglights.png',
+  ),
+  _HighlightClip(
+    category: 'Flagship  •  Keynote',
+    title: 'Remap 2.0',
+    subtitle: 'Real-time hardware demos, keynote drops, and live stage energy from MEC.',
+    image: 'assets/images/remap.png',
+  ),
+];
+
+/// Full, unclipped transparent Excel 2026 emblem extracted from
+/// `excel_2026_lockup.png` (emblem rows 80..365 of 521; text starts at 386).
+/// Crossfades smoothly to the crisp white monochrome mark when [whiteBlend] > 0.
+class _Excel2026Mark extends StatelessWidget {
+  final double size;
+  final double whiteBlend;
+
+  const _Excel2026Mark({
+    required this.size,
+    this.whiteBlend = 0.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const double sourceWidth = 479;
+    const double sourceHeight = 521;
+    const double cropTopFraction = 72 / sourceHeight;
+    const double cropHeightFraction = (376 - 72) / sourceHeight;
+
+    final double fullImageHeight = size / cropHeightFraction;
+    final double fullImageWidth = fullImageHeight * (sourceWidth / sourceHeight);
+
+    final colorMark = SizedBox(
+      width: size,
+      height: size,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topCenter,
+          minWidth: fullImageWidth,
+          maxWidth: fullImageWidth,
+          minHeight: fullImageHeight,
+          maxHeight: fullImageHeight,
+          child: Transform.translate(
+            offset: Offset(0, -fullImageHeight * cropTopFraction),
+            child: Image.asset(
+              ExcelAssets.logoLockup,
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (whiteBlend <= 0.01) return colorMark;
+
+    // Smoothly tint the EXACT same emblem silhouette to monochrome white
+    // (preserves alpha, zero image swap or alignment jump!).
+    final t = whiteBlend.clamp(0.0, 1.0);
+    final m = 1.0 - t;
+    final b = 255.0 * t;
+
+    return ColorFiltered(
+      colorFilter: ColorFilter.matrix([
+        m, 0, 0, 0, b,
+        0, m, 0, 0, b,
+        0, 0, m, 0, b,
+        0, 0, 0, 1, 0,
+      ]),
+      child: colorMark,
+    );
+  }
+}
+
+/// Unified single-page Home + Reels experience:
+/// - Scroll position `0.0`: Centered Excel 2026 logo + thin tall `EXCEL 2026`
+///   + tagline + framed Highlight Reel card (left/right/bottom padding above nav).
+/// - Scrolling UP smoothly expands the first clip into full-screen Reels and
+///   hides the floating nav bar.
+/// - Continuing to scroll snaps cleanly through the remaining Reels clips.
+/// - Scrolling back DOWN naturally reveals the Home hero and nav bar again!
 class HomeContent extends StatefulWidget {
   const HomeContent({super.key});
 
@@ -12,678 +142,1564 @@ class HomeContent extends StatefulWidget {
   State<HomeContent> createState() => _HomeContentState();
 }
 
-class _HomeContentState extends State<HomeContent> {
-  late PageController _pageController;
-  int _selectedActionIndex = 0;
-  DateTime? _targetDateTime;
-  // ignore: unused_field
-  Duration? _timeRemaining;
-  late Stream<Duration> _timerStream;
+class _HomeContentState extends State<HomeContent>
+    with SingleTickerProviderStateMixin {
+  final PageController _pageController = PageController();
+  late final AnimationController _entranceController;
+  double _pageOffset = 0.0; // 0.0 = Centered Hero, 1.0 = Card View, 2.0 = Reel 0 fullscreen, 3.0+ = Reels...
+  double _lastNavScrollPage = 0.0;
+  bool _isLoopingHome = false;
+  bool _lastNavVisible = true;
+  int _previewIndex = 0;
+  Timer? _cycleTimer;
 
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(
-      viewportFraction: 0.5,
-      initialPage: 1000 * 5 ~/ 2,
-    );
-
-    // Set target date to Jan 9, 2025
-    _targetDateTime = DateTime(2026, 1, 9, 0, 0, 0);
-    _updateTimeRemaining();
-
-    // Create a stream that updates every second
-    _timerStream = Stream.periodic(
-      const Duration(seconds: 1),
-      (_) => _calculateTimeRemaining(),
-    );
-  }
-
-  Duration _calculateTimeRemaining() {
-    final now = DateTime.now().toLocal();
-    if (_targetDateTime == null || now.isAfter(_targetDateTime!)) {
-      // Check if event is ongoing (between Jan 9 and Jan 11)
-      final endDate = DateTime(2026, 1, 11, 23, 59, 59);
-      if (now.isBefore(endDate)) {
-        return Duration.zero; // Event is ongoing
-      }
-      return Duration.zero; // Event has ended
-    }
-    return _targetDateTime!.difference(now);
-  }
-
-  void _updateTimeRemaining() {
-    setState(() {
-      _timeRemaining = _calculateTimeRemaining();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 780),
+    )..forward();
+    _pageController.addListener(_onPageScroll);
+    _cycleTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || _pageOffset > 1.1) return;
+      setState(() {
+        _previewIndex = (_previewIndex + 1) % _highlightClips.length;
+      });
     });
+  }
+
+  void _onPageScroll() {
+    final page = _pageController.page ?? 0.0;
+    if ((page - _pageOffset).abs() > 0.002) {
+      setState(() => _pageOffset = page);
+    }
+
+    // Intelligent nav bar:
+    // - Always visible on Home Hero (0) and Card View (1).
+    // - Inside Reels (page >= 1.22): swiping UP hides it, swiping DOWN shows it!
+    bool? shouldShowNav;
+    if (page < 1.22) {
+      shouldShowNav = true;
+      _lastNavScrollPage = page;
+    } else {
+      final delta = page - _lastNavScrollPage;
+      if (delta > 0.025) {
+        shouldShowNav = false;
+        _lastNavScrollPage = page;
+      } else if (delta < -0.025) {
+        shouldShowNav = true;
+        _lastNavScrollPage = page;
+      }
+    }
+
+    if (shouldShowNav != null && shouldShowNav != _lastNavVisible) {
+      _lastNavVisible = shouldShowNav;
+      context.read<IndexCubit>().setNavBarVisible(shouldShowNav);
+    }
+
+    // Switch 4-tab nav dock to monochrome while inside the dark Reels player.
+    context.read<IndexCubit>().setReelsMode(page >= 1.25);
+  }
+
+  bool _onReelScrollNotification(ScrollNotification notification) {
+    // Looping past the last Reel smoothly returns straight to the Home screen (page 0).
+    if (!_isLoopingHome &&
+        notification is ScrollUpdateNotification &&
+        notification.metrics.pixels > notification.metrics.maxScrollExtent + 56) {
+      _isLoopingHome = true;
+      _lastNavVisible = true;
+      context.read<IndexCubit>().setNavBarVisible(true);
+      _pageController
+          .animateToPage(
+            0,
+            duration: const Duration(milliseconds: 580),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        _isLoopingHome = false;
+        _lastNavScrollPage = 0.0;
+      });
+    }
+    return false;
   }
 
   @override
   void dispose() {
+    _cycleTimer?.cancel();
+    _entranceController.dispose();
     _pageController.dispose();
     super.dispose();
   }
 
+  void _openSheet(Widget Function(BuildContext) builder) {
+    showModalBottomSheet<dynamic>(
+      isScrollControlled: true,
+      useRootNavigator: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(32),
+          topRight: Radius.circular(32),
+        ),
+      ),
+      constraints: BoxConstraints(
+        minWidth: MediaQuery.of(context).size.width,
+      ),
+      context: context,
+      builder: (context) => Wrap(children: [builder(context)]),
+      isDismissible: true,
+    ).then((_) {
+      if (mounted) context.read<IndexCubit>().updateIndex(0);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocListener<IndexCubit, IndexState>(
-      listener: (context, state) {
-        setState(() {
-          _selectedActionIndex = state.quickAccessIndex;
-        });
-      },
-      child: Scaffold(
-        body: Stack(
+    final scheme = context.excelColors;
+    final surfaces = context.excelSurfaces;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final screenH = MediaQuery.sizeOf(context).height;
+
+    // 3-stop choreography driven directly by `PageView` (`_pageOffset`):
+    // - Page 0.0 (Landing Hero): Centered logo + thin tall EXCEL 2026 + tagline,
+    //   generous breathing space, and a tiny Reel card peeking at the bottom.
+    // - Page 1.0 (Card View): Hero moves UP, EXCEL 2026 thickens slightly, and the
+    //   Reel card rises to its full framed card size (nav bar still visible).
+    // - Page 2.0 (Fullscreen Reel 0): Auto-snaps to docked top-left header + full
+    //   screen Reel with nav bar hidden. Pages 3+ snap cleanly through remaining clips.
+    final moveUp = Curves.easeOutCubic.transform(_pageOffset.clamp(0.0, 1.0));
+    final dock = Curves.easeInOutCubic.transform((_pageOffset - 1.0).clamp(0.0, 1.0));
+
+    // Shared responsive hero dimensions so hero & card stay locked in exact lockstep
+    final expandedLogoSize = (screenW * 0.36).clamp(132.0, 168.0);
+    final expandedTitleSize = (screenW * 0.165).clamp(58.0, 74.0);
+    final taglineSize = (screenW * 0.033).clamp(12.0, 15.0);
+    final heroBlockHeight =
+        expandedLogoSize + 10 + expandedTitleSize + 8 + (taglineSize * 1.35);
+    // True visual height on Page 0 accounts for the taller `scaleY: 1.24` title
+    final page0HeroHeight =
+        expandedLogoSize + 10 + (expandedTitleSize * 1.24) + 10 + (taglineSize * 1.35);
+
+    // Page 0: center the logo + title + tagline EXACTLY in the available space
+    // between the bottom of the Stories row and the top of the Reel card peek.
+    final storiesBottom = topPad + 64 + 88;
+    final cardRestTop = screenH - bottomPad - 216.0;
+    final availableSpace = cardRestTop - storiesBottom;
+    final centerLogoTop =
+        (storiesBottom + (availableSpace - page0HeroHeight) / 2)
+            .clamp(storiesBottom + 8.0, cardRestTop - page0HeroHeight - 16.0);
+    // Page 1: top resting position right beneath the 3 action buttons
+    final topRestLogoTop = topPad + 54;
+
+    // Full framed card below the raised hero at Page 1
+    final cardTopAtTopRest = topRestLogoTop + heroBlockHeight + 28.0;
+    final cardTop = _pageOffset <= 1.0
+        ? lerpDouble(cardRestTop, cardTopAtTopRest, moveUp)!
+        : lerpDouble(cardTopAtTopRest, 0.0, dock)!;
+
+    // Active reel index for the right-edge indicator dots (0..N-1)
+    final reelIndex = (_pageOffset.round() - 2).clamp(0, _highlightClips.length - 1);
+
+    return Scaffold(
+      backgroundColor: scheme.surface,
+      body: ExcelAmbientBackground(
+        child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              'assets/images/welcome_background.png',
-              fit: BoxFit.cover,
-            ),
-            SafeArea(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    const SizedBox(height: 20),
-                    _buildTopHeader(),
-                    const SizedBox(height: 30),
-                    _buildActionButtons(),
-                    const SizedBox(height: 40),
-                    _buildHighlightsCarousel(),
-                    const SizedBox(height: 40),
-                    _buildEventCountdown(),
-                    const SizedBox(height: 100),
-                  ],
-                ),
+            // Unified vertical PageView with 3 clear snap stops:
+            // index 0 = Landing Hero, index 1 = Card View, index 2..N+1 = Reels clips.
+            // Scrolling past the last Reel smoothly loops back to Home (index 0).
+            NotificationListener<ScrollNotification>(
+              onNotification: _onReelScrollNotification,
+              child: PageView.builder(
+                controller: _pageController,
+                scrollDirection: Axis.vertical,
+                // Crisp 3-stop snapping: Centered Hero (0) -> Card View (1) -> Reels (2+).
+                pageSnapping: true,
+                physics: const BouncingScrollPhysics(),
+                itemCount: _highlightClips.length + 2,
+                itemBuilder: (context, index) {
+                  if (index < 2) {
+                    // Transparent ColoredBox hits TRUE across 100% of Home so vertical
+                    // swipes anywhere (including on top of the Reel card) always scroll!
+                    return const ColoredBox(color: Colors.transparent);
+                  }
+                  final clipOffset = index - 2;
+                  final clip = _highlightClips[
+                      (_previewIndex + clipOffset) % _highlightClips.length];
+                  // Keep Reel 0 hidden until the morphing card fills the screen
+                  // so two copies NEVER slide behind each other. Matched cacheWidth: 960
+                  // + gaplessPlayback ensure a zero-blink handoff on the exact same texture!
+                  if (clipOffset == 0 && dock < 0.999) {
+                    return const SizedBox.expand();
+                  }
+                  return _FullscreenReelSlide(
+                    clip: clip,
+                    bottomPadding: bottomPad,
+                  );
+                },
               ),
             ),
+
+            // The SINGLE continuous Story / Reel card (Positioned is a direct child of Stack!)
+            // Painted BELOW `_HomeHeroOverlay` so the logo + EXCEL 2026 header transition
+            // is NEVER covered by the expanding Reel card!
+            if (_pageOffset < 2.0)
+              AnimatedBuilder(
+                animation: _entranceController,
+                builder: (context, child) {
+                  final cardIn = Curves.easeOutCubic.transform(
+                    ((_entranceController.value - 0.28) / 0.58).clamp(0.0, 1.0),
+                  );
+                  return Positioned(
+                    left: lerpDouble(
+                      ExcelSpacing.pageMargin,
+                      0.0,
+                      dock,
+                    )!,
+                    right: lerpDouble(
+                      ExcelSpacing.pageMargin,
+                      0.0,
+                      dock,
+                    )!,
+                    top: cardTop + (1.0 - cardIn) * 44.0,
+                    bottom: lerpDouble(
+                      bottomPad + 98.0,
+                      0.0,
+                      dock,
+                    )!,
+                    child: cardIn >= 0.999
+                        ? child!
+                        : Opacity(opacity: cardIn, child: child),
+                  );
+                },
+                child: _MorphingHomeReelCardBody(
+                  clip: _highlightClips[_previewIndex],
+                  t: dock,
+                  cardFull: moveUp,
+                  topPad: topPad,
+                  bottomPad: bottomPad,
+                  screenW: screenW,
+                  screenH: screenH,
+                  shadowColor: surfaces.ambientShadow,
+                  onTap: () {
+                    final target = _pageOffset < 0.5 ? 1 : 2;
+                    _pageController.animateToPage(
+                      target,
+                      duration: const Duration(milliseconds: 520),
+                      curve: ExcelMotion.easeOut,
+                    );
+                  },
+                ),
+              ),
+
+            // Persistent 3-stop morphing header (painted ON TOP of both the expanding
+            // card AND fullscreen Reels so the transition is always crisp and visible):
+            // - Page 0: centered logo + ultra-light condensed EXCEL 2026 + tagline.
+            // - Page 1: raised to top resting spot + thick rounded tight EXCEL 2026.
+            // - Page 2+: compact docked white top-left header across all Reels!
+            AnimatedBuilder(
+              animation: _entranceController,
+              builder: (context, _) => _HomeHeroOverlay(
+                entrance: _entranceController.value,
+                moveUp: moveUp,
+                dock: dock,
+                topPadding: topPad,
+                centerLogoTop: centerLogoTop,
+                topRestLogoTop: topRestLogoTop,
+                expandedLogoSize: expandedLogoSize,
+                expandedTitleSize: expandedTitleSize,
+                taglineSize: taglineSize,
+                onReachUs: () => _openSheet(reachUsModal),
+                onContact: () => _openSheet(contactUsModal),
+                onNotifications: () {
+                  final cubit = context.read<IndexCubit>();
+                  Navigator.pushNamed(context, '/notifications').then((_) {
+                    if (mounted) cubit.updateIndex(0);
+                  });
+                },
+              ),
+            ),
+
+            // Right-edge Reel indicator dots (fade in smoothly once inside Reels)
+            if (_pageOffset > 1.65)
+              Positioned(
+                right: ExcelSpacing.md,
+                top: 0,
+                bottom: 0,
+                child: Opacity(
+                  opacity: ((_pageOffset - 1.65) / 0.35).clamp(0.0, 1.0),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(_highlightClips.length, (i) {
+                        final active = i == reelIndex;
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          margin: const EdgeInsets.symmetric(vertical: 3),
+                          width: 4,
+                          height: active ? 20 : 6,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(
+                              alpha: active ? 0.95 : 0.35,
+                            ),
+                            borderRadius: ExcelRadius.pill,
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Instagram-story-style Upcoming Events row at the top of the centered-logo
+            // Home view, fading out & drifting up as you scroll up!
+            // Uses real registered events when loaded; in debug mode falls back to
+            // realistic sample events matching EventModel for visual testing.
+            if (moveUp < 0.48)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: topPad + 64 - moveUp * 24.0,
+                child: BlocBuilder<ProfileBloc, ProfileState>(
+                  builder: (context, profileState) {
+                    final List<EventModel> events;
+                    if (profileState is ProfileLoaded &&
+                        profileState.profileModel.registeredEvents.isNotEmpty) {
+                      events = List<EventModel>.from(
+                        profileState.profileModel.registeredEvents,
+                      );
+                    } else if (kDebugMode) {
+                      events = _debugPreviewUpcomingEvents();
+                    } else {
+                      return const SizedBox.shrink();
+                    }
+                    events.sort((a, b) => a.datetime.compareTo(b.datetime));
+                    final fade = (1.0 - moveUp / 0.45).clamp(0.0, 1.0);
+                    return Opacity(
+                      opacity: fade,
+                      child: _UpcomingStoriesRow(events: events),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildTopHeader() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: ShaderMask(
-        shaderCallback: (bounds) => const RadialGradient(
-          center: Alignment(0.33, -0.15),
-          radius: 0.8,
-          colors: [
-            Color(0xFFFFE44A),
-            Color(0xFFFDDD4F),
-            Color(0xFFFFB946),
-            Color(0xFFFFB02F),
-            Color(0xFFFFDD3A),
-            Color(0xFFF8B22A),
-          ],
-          stops: [0.0, 0.1816, 0.4087, 0.6538, 0.8706, 1.0],
-        ).createShader(bounds),
-        child: Text(
-          'EXCEL 2025',
-          style: GoogleFonts.montserrat(
-            fontWeight: FontWeight.w300,
-            fontSize: 27,
-            height: 1.0,
-            letterSpacing: 0.12 * 27,
-            color: Colors.white,
+class _MorphingHomeReelCardBody extends StatelessWidget {
+  final _HighlightClip clip;
+  final double t;
+  final double cardFull;
+  final double topPad;
+  final double bottomPad;
+  final double screenW;
+  final double screenH;
+  final Color shadowColor;
+  final VoidCallback onTap;
+
+  const _MorphingHomeReelCardBody({
+    required this.clip,
+    required this.t,
+    required this.cardFull,
+    required this.topPad,
+    required this.bottomPad,
+    required this.screenW,
+    required this.screenH,
+    required this.shadowColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = lerpDouble(ExcelRadius.xl, 0.0, t)!;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // CRITICAL: The entire visual card (shadow, clip, photo, scrim, category pill,
+        // title, subtitle, Swipe up pill) is wrapped in IgnorePointer so vertical drags
+        // anywhere on the card ALWAYS pass straight through to the PageView underneath!
+        IgnorePointer(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: t < 0.95
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.10 * (1 - t)),
+                        blurRadius: 18 * (1 - t),
+                        offset: Offset(0, 6 * (1 - t)),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 550),
+                    child: Image.asset(
+                      clip.image,
+                      key: ValueKey(clip.image),
+                      fit: BoxFit.cover,
+                      width: screenW,
+                      height: screenH,
+                      cacheWidth: 960,
+                      gaplessPlayback: true,
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xEC0E0D14),
+                          Color(0xBF0E0D14),
+                          Color(0x4D0E0D14),
+                          Colors.transparent,
+                          Color(0xCC0E0D14),
+                        ],
+                        stops: [0.0, 0.28, 0.48, 0.68, 1.0],
+                      ),
+                    ),
+                  ),
+                  // Top event pill + title + 2-line description.
+                  // Title & description stay hidden on the tiny Page 0 peek (so nothing overlaps!)
+                  // and fade in cleanly as the card rises to full size on Page 1, then fade out
+                  // before the bottom Reel caption takes over on Page 2.
+                  if (t < 0.55)
+                    Positioned(
+                      left: ExcelSpacing.md + 4,
+                      right: ExcelSpacing.md + 4,
+                      top: ExcelSpacing.md + 4,
+                      child: Opacity(
+                        opacity: (1.0 - (t / 0.48)).clamp(0.0, 1.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.68),
+                                borderRadius: ExcelRadius.pill,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                clip.category,
+                                style: ExcelTypography.labelSm(
+                                  color: Colors.white,
+                                ).copyWith(fontSize: 11),
+                              ),
+                            ),
+                            if (cardFull > 0.35) ...[
+                              const SizedBox(height: 10),
+                              Opacity(
+                                opacity: ((cardFull - 0.35) / 0.50).clamp(0.0, 1.0),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 350),
+                                  child: Align(
+                                    key: ValueKey(clip.title),
+                                    alignment: Alignment.centerLeft,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          clip.title,
+                                          style: ExcelTypography.headlineMd(
+                                            color: Colors.white,
+                                          ).copyWith(
+                                            shadows: const [
+                                              Shadow(
+                                                color: Color(0x99000000),
+                                                blurRadius: 10,
+                                                offset: Offset(0, 2),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          clip.subtitle,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: ExcelTypography.bodySm(
+                                            color: Colors.white.withValues(alpha: 0.94),
+                                          ).copyWith(
+                                            shadows: const [
+                                              Shadow(
+                                                color: Color(0x99000000),
+                                                blurRadius: 8,
+                                                offset: Offset(0, 1),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  // Bottom Reel caption (matches `_FullscreenReelSlide` pixel-for-pixel so
+                  // the handoff at page 2.0 has ZERO jump from top to bottom!)
+                  if (t > 0.40)
+                    Positioned(
+                      left: ExcelSpacing.lg,
+                      right: ExcelSpacing.md,
+                      bottom: bottomPad + ExcelSpacing.xl + 12,
+                      child: Opacity(
+                        opacity: ((t - 0.40) / 0.50).clamp(0.0, 1.0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    clip.title,
+                                    style: ExcelTypography.headlineMd(
+                                      color: Colors.white,
+                                    ).copyWith(
+                                      shadows: const [
+                                        Shadow(
+                                          color: Color(0xAA000000),
+                                          blurRadius: 10,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    clip.subtitle,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ExcelTypography.bodySm(
+                                      color: Colors.white.withValues(alpha: 0.90),
+                                    ).copyWith(
+                                      shadows: const [
+                                        Shadow(
+                                          color: Color(0xAA000000),
+                                          blurRadius: 8,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: ExcelSpacing.md),
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.black.withValues(alpha: 0.62),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.favorite_border_rounded,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  // Bottom swipe-up hint pill
+                  if (t < 0.85)
+                    Positioned(
+                      left: ExcelSpacing.md + 4,
+                      bottom: ExcelSpacing.md + 4,
+                      child: Opacity(
+                        opacity: (1.0 - t / 0.85).clamp(0.0, 1.0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.68),
+                            borderRadius: ExcelRadius.pill,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.24),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.keyboard_arrow_up_rounded,
+                                color: Colors.white,
+                                size: 15,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Swipe up',
+                                style: ExcelTypography.labelSm(
+                                  color: Colors.white,
+                                ).copyWith(fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildActionButtons() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        _buildCircleButton(
-          index: 0,
-          imagePath: 'assets/icons/excel.png',
-          label: 'Excel',
-          onTap: () {},
-        ),
-        _buildCircleButton(
-          index: 1,
-          imagePath: 'assets/icons/contacts.png',
-          label: 'Contact Us',
-          onTap: () {
-            showModalBottomSheet<dynamic>(
-              isScrollControlled: true,
-              useRootNavigator: true,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(40),
-                  topRight: Radius.circular(40),
+        // ONLY the bottom-right `Play` pill accepts taps; everything else passes straight through!
+        if (t < 0.85)
+          Positioned(
+            right: ExcelSpacing.md + 4,
+            bottom: ExcelSpacing.md + 4,
+            child: Opacity(
+              opacity: (1.0 - t / 0.85).clamp(0.0, 1.0),
+              child: GestureDetector(
+                onTap: onTap,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: ExcelRadius.pill,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Color(0xFF1C1B22),
+                        size: 16,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Play',
+                        style: ExcelTypography.labelMd(
+                          color: const Color(0xFF1C1B22),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              constraints: BoxConstraints(
-                minWidth: MediaQuery.of(context).size.width,
-              ),
-              context: context,
-              builder: (context) =>
-                  Wrap(children: <Widget>[contactUsModal(context)]),
-              isDismissible: true,
-            ).then((_) {
-              context.read<IndexCubit>().updateIndex(0);
-            });
-          },
-        ),
-        _buildCircleButton(
-          index: 2,
-          imagePath: 'assets/icons/reachus.png',
-          label: 'Reach Us',
-          onTap: () {
-            showModalBottomSheet<dynamic>(
-              isScrollControlled: true,
-              useRootNavigator: true,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(40),
-                  topRight: Radius.circular(40),
-                ),
-              ),
-              constraints: BoxConstraints(
-                minWidth: MediaQuery.of(context).size.width,
-              ),
-              context: context,
-              builder: (context) =>
-                  Wrap(children: <Widget>[reachUsModal(context)]),
-              isDismissible: true,
-            ).then((_) {
-              context.read<IndexCubit>().updateIndex(0);
-            });
-          },
-        ),
-        _buildCircleButton(
-          index: 3,
-          imagePath: 'assets/icons/noti.png',
-          label: 'Notifications',
-          onTap: () {
-            Navigator.pushNamed(context, '/notifications').then((_) {
-              context.read<IndexCubit>().updateIndex(0);
-            });
-          },
-          hasBadge: true,
-        ),
+            ),
+          ),
       ],
     );
   }
+}
 
-  Widget _buildCircleButton({
-    required int index,
-    required String imagePath,
-    required String label,
-    required VoidCallback onTap,
-    bool hasBadge = false,
-  }) {
-    final bool isSelected = _selectedActionIndex == index;
+class _HomeHeroOverlay extends StatelessWidget {
+  final double entrance;
+  final double moveUp;
+  final double dock;
+  final double topPadding;
+  final double centerLogoTop;
+  final double topRestLogoTop;
+  final double expandedLogoSize;
+  final double expandedTitleSize;
+  final double taglineSize;
+  final VoidCallback onReachUs;
+  final VoidCallback onContact;
+  final VoidCallback onNotifications;
 
-    return GestureDetector(
-      onTap: () {
-        context.read<IndexCubit>().updateIndex(index);
-        onTap();
-      },
-      child: Column(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(25),
-                  color: isSelected
-                      ? const Color(0xFF691701)
-                      : Colors.white.withOpacity(0.15),
-                ),
-                child: Image.asset(
-                  imagePath,
-                  width: 28,
-                  height: 28,
-                  color: const Color(0xFFFCF0A6),
+  const _HomeHeroOverlay({
+    this.entrance = 1.0,
+    required this.moveUp,
+    required this.dock,
+    required this.topPadding,
+    required this.centerLogoTop,
+    required this.topRestLogoTop,
+    required this.expandedLogoSize,
+    required this.expandedTitleSize,
+    required this.taglineSize,
+    required this.onReachUs,
+    required this.onContact,
+    required this.onNotifications,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final surfaces = context.excelSurfaces;
+    final screenW = MediaQuery.sizeOf(context).width;
+
+    // Calm staggered entrance curves (played once on Home mount):
+    final logoIn = Curves.easeOutCubic.transform((entrance / 0.45).clamp(0.0, 1.0));
+    final titleIn = Curves.easeOutCubic.transform(((entrance - 0.12) / 0.48).clamp(0.0, 1.0));
+    final actionsIn = Curves.easeOutCubic.transform(((entrance - 0.18) / 0.44).clamp(0.0, 1.0));
+
+    // Midline of the 40x40 right-side action buttons
+    final barCenterY = topPadding + 10 + 20;
+
+    // Phase 1 (`moveUp`): Logo + title + tagline move straight UP while staying
+    // centered and full size.
+    // Phase 2 (`dock`): Only AFTER reaching `topRestLogoTop` do they shrink,
+    // morph font axes, glide to top-left, and turn crisp white over Reels.
+    final logoSize = lerpDouble(expandedLogoSize, 32, dock)!;
+    final logoLeft =
+        lerpDouble((screenW - logoSize) / 2, ExcelSpacing.pageMargin, dock)!;
+    final logoTop = dock <= 0.0
+        ? lerpDouble(centerLogoTop, topRestLogoTop, moveUp)!
+        : lerpDouble(topRestLogoTop, barCenterY - 16, dock)!;
+
+    // Dramatic multi-axis variable-font morph (Google Sans Flex):
+    // - Page 0: Ultra-light, tall, condensed, sharp (`wght: 250, wdth: 62, ROND: 0`).
+    // - Page 1: VERY thick, wide, maximally rounded, tight (`wght: 780, wdth: 108, ROND: 100, ls: -0.8`).
+    // - Page 2: Ultra-black, tight rounded docked header (`wght: 900, wdth: 112, ROND: 100, ls: -1.0`).
+    final titleFontSize = lerpDouble(expandedTitleSize, 22, dock)!;
+    final titleWght = dock <= 0.0
+        ? lerpDouble(220, 860, moveUp)!
+        : lerpDouble(860, 950, dock)!;
+    final titleWdth = dock <= 0.0
+        ? lerpDouble(50, 108, moveUp)!
+        : lerpDouble(108, 114, dock)!;
+    final titleScaleY = dock <= 0.0
+        ? lerpDouble(1.24, 1.0, moveUp)!
+        : 1.0;
+    final titleRond = dock <= 0.0
+        ? lerpDouble(0, 100, moveUp)!
+        : 100.0;
+    final titleLetterSpacing = dock <= 0.0
+        ? lerpDouble(3.6, -1.6, moveUp)!
+        : lerpDouble(-1.6, -1.8, dock)!;
+
+    final colorBlend = (dock / 0.55).clamp(0.0, 1.0);
+    final titleColor = Color.lerp(
+      scheme.onSurface,
+      Colors.white,
+      colorBlend,
+    )!;
+    final actionSurface = Color.lerp(
+      surfaces.glassNavBackground,
+      Colors.black.withValues(alpha: 0.56),
+      colorBlend,
+    )!;
+    final actionBorder = Color.lerp(
+      Colors.transparent,
+      Colors.white.withValues(alpha: 0.22),
+      colorBlend,
+    )!;
+    final actionIconColor = Color.lerp(
+      scheme.onSurface,
+      Colors.white,
+      colorBlend,
+    )!;
+
+    final titleStyle = ExcelTypography.flex(
+      fontSize: titleFontSize,
+      wght: titleWght,
+      wdth: titleWdth,
+      rond: titleRond,
+      height: 1.0,
+      letterSpacing: titleLetterSpacing,
+      color: titleColor,
+    );
+
+    final unDockedTitleTop = logoTop + expandedLogoSize + 10;
+    // Align exact vertical midline of `EXCEL 2026` with the 32px logo / 40px action row
+    final titleTop = dock <= 0.0
+        ? unDockedTitleTop
+        : lerpDouble(
+            topRestLogoTop + expandedLogoSize + 10,
+            barCenterY - 8.5,
+            dock,
+          )!;
+    final titleLeftPad = lerpDouble(0, ExcelSpacing.pageMargin + 40, dock)!;
+    final titleAlignment = Alignment.lerp(
+      Alignment.topCenter,
+      Alignment.topLeft,
+      dock,
+    )!;
+
+    // Tagline moves up with the hero in Phase 1, staying cleanly below the taller
+    // scaled title, then fades out smoothly in Phase 2.
+    final taglineTop =
+        titleTop + titleFontSize * titleScaleY + lerpDouble(10, 4, dock)!;
+    final taglineOpacity = (1.0 - (dock / 0.45)).clamp(0.0, 1.0);
+
+    // CRITICAL: Positioned strictly at the top — NEVER covers the Reels area below,
+    // so every single swipe and double-tap on Reels works 100% natively!
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Stronger top scrim inside Reels so sticky white header & actions stay legible
+        if (dock > 0.05)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: topPadding + 96,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: (dock / 0.65).clamp(0.0, 1.0),
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xD90E0D14),
+                        Color(0x880E0D14),
+                        Colors.transparent,
+                      ],
+                      stops: [0.0, 0.52, 1.0],
+                    ),
+                  ),
                 ),
               ),
-              if (hasBadge)
-                Positioned(
-                  top: 5,
-                  right: 0,
+            ),
+          ),
+
+        Positioned(
+          right: ExcelSpacing.pageMargin,
+          top: topPadding + 10 - (1.0 - actionsIn) * 12.0,
+          child: Opacity(
+            opacity: actionsIn,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _MiniFrostedIconButton(
+                  icon: HugeIcons.strokeRoundedLocation01,
+                  surfaceColor: actionSurface,
+                  borderColor: actionBorder,
+                  iconColor: actionIconColor,
+                  onTap: onReachUs,
+                ),
+                const SizedBox(width: 8),
+                _MiniFrostedIconButton(
+                  icon: HugeIcons.strokeRoundedCall,
+                  surfaceColor: actionSurface,
+                  borderColor: actionBorder,
+                  iconColor: actionIconColor,
+                  onTap: onContact,
+                ),
+                const SizedBox(width: 8),
+                _MiniFrostedIconButton(
+                  icon: HugeIcons.strokeRoundedNotification03,
+                  surfaceColor: actionSurface,
+                  borderColor: actionBorder,
+                  iconColor: actionIconColor,
+                  showBadge: true,
+                  onTap: onNotifications,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        Positioned(
+          left: logoLeft,
+          top: logoTop + (1.0 - logoIn) * 18.0,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: logoIn,
+              child: Transform.scale(
+                scale: 0.86 + 0.14 * logoIn,
+                child: _Excel2026Mark(
+                  size: logoSize,
+                  whiteBlend: colorBlend,
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        Positioned(
+          left: titleLeftPad,
+          right: 0,
+          top: titleTop + (1.0 - titleIn) * 20.0,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: titleIn,
+              child: Align(
+                alignment: titleAlignment,
+                child: Transform.scale(
+                  scaleX: 1.0,
+                  scaleY: titleScaleY,
+                  alignment: Alignment.topCenter,
+                  child: Text(
+                    'EXCEL 2026',
+                    maxLines: 1,
+                    textHeightBehavior: const TextHeightBehavior(
+                      applyHeightToFirstAscent: false,
+                      applyHeightToLastDescent: false,
+                    ),
+                    style: titleStyle,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        if (taglineOpacity > 0.01)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: taglineTop + (1.0 - titleIn) * 24.0,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: taglineOpacity * titleIn,
+                child: Text(
+                  'INSPIRE  •  INNOVATE  •  ENGINEER',
+                  textAlign: TextAlign.center,
+                  style: ExcelTypography.flex(
+                    fontSize: taglineSize,
+                    wght: 600,
+                    wdth: 108,
+                    rond: 30,
+                    letterSpacing: 1.8,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.84),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _FullscreenReelSlide extends StatefulWidget {
+  final _HighlightClip clip;
+  final double bottomPadding;
+
+  const _FullscreenReelSlide({
+    required this.clip,
+    required this.bottomPadding,
+  });
+
+  @override
+  State<_FullscreenReelSlide> createState() => _FullscreenReelSlideState();
+}
+
+class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
+    with SingleTickerProviderStateMixin {
+  bool _isLiked = false;
+  Offset? _burstPosition;
+  late final AnimationController _heartBurstController;
+
+  @override
+  void initState() {
+    super.initState();
+    _heartBurstController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 680),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _burstPosition = null);
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _heartBurstController.dispose();
+    super.dispose();
+  }
+
+  void _onDoubleTapDown(TapDownDetails details) {
+    setState(() {
+      _isLiked = true;
+      _burstPosition = details.localPosition;
+    });
+    _heartBurstController.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    return RepaintBoundary(
+      child: GestureDetector(
+      onDoubleTapDown: _onDoubleTapDown,
+      onDoubleTap: () {},
+      child: ColoredBox(
+        color: const Color(0xFF0E0D14),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              widget.clip.image,
+              fit: BoxFit.cover,
+              cacheWidth: 960,
+              gaplessPlayback: true,
+            ),
+            // Smooth multi-band progressive blur on TOP (behind sticky white header)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: MediaQuery.paddingOf(context).top + 116,
+              child: const _ProgressiveBlurEdge(fromTop: true),
+            ),
+            // Smooth multi-band progressive blur on BOTTOM (behind title, desc & like)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: screenH * 0.38,
+              child: const _ProgressiveBlurEdge(fromTop: false),
+            ),
+
+          // Double-tap heart burst animation
+          if (_burstPosition != null)
+            Positioned(
+              left: _burstPosition!.dx - 48,
+              top: _burstPosition!.dy - 48,
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _heartBurstController,
+                  builder: (context, child) {
+                    final v = _heartBurstController.value;
+                    final scale = v < 0.35
+                        ? Curves.easeOut.transform(v / 0.35) * 1.15
+                        : 1.15 - ((v - 0.35) / 0.65) * 0.2;
+                    final opacity = v < 0.55 ? 1.0 : (1.0 - (v - 0.55) / 0.45);
+                    return Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: Transform.scale(scale: scale, child: child),
+                    );
+                  },
+                  child: const Icon(
+                    Icons.favorite_rounded,
+                    size: 96,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+
+          // Bottom caption (title + description) and right-side like button
+          // share ONE Row with CrossAxisAlignment.end so their bottoms always align,
+          // and glide up cleanly above the floating nav dock whenever it appears!
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 280),
+            curve: ExcelMotion.easeOut,
+            left: ExcelSpacing.lg,
+            right: ExcelSpacing.md,
+            bottom: widget.bottomPadding +
+                (context.select<IndexCubit, bool>(
+                  (cubit) => cubit.state.isNavBarVisible,
+                )
+                    ? 102.0
+                    : ExcelSpacing.xl + 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.clip.title,
+                        style: ExcelTypography.headlineMd(color: Colors.white).copyWith(
+                          shadows: const [
+                            Shadow(
+                              color: Color(0xAA000000),
+                              blurRadius: 10,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.clip.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: ExcelTypography.bodySm(
+                          color: Colors.white.withValues(alpha: 0.90),
+                        ).copyWith(
+                          shadows: const [
+                            Shadow(
+                              color: Color(0xAA000000),
+                              blurRadius: 8,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: ExcelSpacing.md),
+                GestureDetector(
+                  onTap: () => setState(() => _isLiked = !_isLiked),
                   child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: const BoxDecoration(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        center: Alignment.center,
-                        radius: 0.5,
-                        colors: [
-                          Color.fromRGBO(247, 184, 63, 0.7),
-                          Color.fromRGBO(252, 240, 166, 0.7),
-                        ],
-                        stops: [0.0, 1.0],
+                      color: Colors.black.withValues(alpha: 0.62),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.24),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Center(
+                      child: AnimatedScale(
+                        duration: const Duration(milliseconds: 220),
+                        curve: ExcelMotion.easeOut,
+                        scale: _isLiked ? 1.14 : 1.0,
+                        child: Icon(
+                          _isLiked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: _isLiked ? const Color(0xFFFF4D82) : Colors.white,
+                          size: 26,
+                        ),
                       ),
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.mulish(
-              fontWeight: FontWeight.w500,
-              fontSize: 11,
-              height: 1.4,
-              letterSpacing: 0,
-              color: const Color(0xFFE4EDEF),
+        ],
+      ),
+      ),
+      ),
+    );
+  }
+}
+
+/// Lightweight single-pass feathered progressive blur edge (fast on Impeller
+/// while preserving a smooth iOS-style ramp with zero hard cutoff line).
+class _ProgressiveBlurEdge extends StatelessWidget {
+  final bool fromTop;
+
+  const _ProgressiveBlurEdge({required this.fromTop});
+
+  @override
+  Widget build(BuildContext context) {
+    final begin = fromTop ? Alignment.bottomCenter : Alignment.topCenter;
+    final end = fromTop ? Alignment.topCenter : Alignment.bottomCenter;
+    final sigma = fromTop ? 8.0 : 12.0;
+
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: begin,
+              end: end,
+              colors: const [
+                Colors.transparent,
+                Color(0x88FFFFFF),
+                Colors.white,
+              ],
+              stops: const [0.0, 0.45, 1.0],
+            ).createShader(bounds),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: begin,
+                end: end,
+                colors: fromTop
+                    ? const [
+                        Colors.transparent,
+                        Color(0x550E0D14),
+                        Color(0xB80E0D14),
+                      ]
+                    : const [
+                        Colors.transparent,
+                        Color(0x660E0D14),
+                        Color(0xCC0E0D14),
+                      ],
+                stops: const [0.0, 0.48, 1.0],
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildHighlightsCarousel() {
-    final List<Map<String, String>> highlights = [
-      {'title': 'Behind the Scenes', 'image': 'assets/images/bts.png'},
-      {'title': 'Logo Launch', 'image': 'assets/images/lol.png'},
-      {'title': 'Blinding Lights', 'image': 'assets/images/blindinglights.png'},
-      {'title': 'CyberQuest', 'image': 'assets/images/cyberquest.png'},
-      {'title': 'Remap 2.0', 'image': 'assets/images/remap.png'},
-    ];
+class _MiniFrostedIconButton extends StatelessWidget {
+  final List<List<dynamic>> icon;
+  final Color surfaceColor;
+  final Color borderColor;
+  final Color iconColor;
+  final bool showBadge;
+  final VoidCallback onTap;
+
+  const _MiniFrostedIconButton({
+    required this.icon,
+    required this.surfaceColor,
+    this.borderColor = Colors.transparent,
+    required this.iconColor,
+    this.showBadge = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: surfaceColor,
+          shape: CircleBorder(
+            side: BorderSide(color: borderColor, width: 0.8),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Center(
+                child: HugeIcon(
+                  icon: icon,
+                  color: iconColor,
+                  size: 19,
+                  strokeWidth: 1.8,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (showBadge)
+          Positioned(
+            top: 2,
+            right: 2,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: ExcelColors.brandCoral,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Instagram-story-style horizontal row of scheduled upcoming events, sorted
+/// chronologically. Shown only on the centered-logo Home landing view.
+class _UpcomingStoriesRow extends StatelessWidget {
+  final List<EventModel> events;
+
+  const _UpcomingStoriesRow({required this.events});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final now = DateTime.now();
 
     return SizedBox(
-      height: 300,
-      child: PageView.builder(
-        controller: _pageController,
+      height: 88,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
-        itemCount: null,
+        padding: const EdgeInsets.symmetric(horizontal: ExcelSpacing.pageMargin),
+        itemCount: events.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
-          final actualIndex = index % highlights.length;
-          final highlight = highlights[actualIndex];
+          final event = events[index];
+          final diff = event.datetime.difference(now);
+          final isLive = diff.inMinutes <= 90 && diff.inMinutes >= -180;
+          final shortLabel = event.name.length > 10
+              ? '${event.name.substring(0, 9).trimRight()}…'
+              : event.name;
 
-          return AnimatedBuilder(
-            animation: _pageController,
-            builder: (context, child) {
-              double value = 1.0;
-              if (_pageController.position.haveDimensions) {
-                value = _pageController.page! - index;
-                value = (1 - (value.abs() * 0.3)).clamp(0.7, 1.0);
-              } else {
-                value = (_pageController.initialPage - index).toDouble();
-                value = (1 - (value.abs() * 0.3)).clamp(0.7, 1.0);
-              }
-
-              return Center(
-                child: SizedBox(
-                  height: Curves.easeInOut.transform(value) * 280,
-                  width: Curves.easeInOut.transform(value) * 205,
-                  child: child,
+          return GestureDetector(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => EventDetailScreen(eventId: event.id),
                 ),
               );
             },
-            child: _buildCarouselCard(
-              title: highlight['title']!,
-              imagePath: highlight['image']!,
+            child: SizedBox(
+              width: 66,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 62,
+                        height: 62,
+                        padding: const EdgeInsets.all(2.4),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: isLive
+                              ? const LinearGradient(
+                                  colors: [
+                                    ExcelColors.brandCoral,
+                                    ExcelColors.brandMagenta,
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                )
+                              : LinearGradient(
+                                  colors: [
+                                    scheme.primary.withValues(alpha: 0.72),
+                                    ExcelColors.brandCoral.withValues(alpha: 0.55),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: scheme.surface,
+                          ),
+                          child: ClipOval(
+                            child: event.icon.startsWith('assets/')
+                                ? Image.asset(
+                                    event.icon,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 160,
+                                  )
+                                : event.icon.isNotEmpty
+                                    ? Image.network(
+                                        event.icon,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            _StoryMonogram(name: event.name),
+                                      )
+                                    : _StoryMonogram(name: event.name),
+                          ),
+                        ),
+                      ),
+                      if (isLive || index == 0)
+                        Positioned(
+                          bottom: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ExcelColors.brandCoral,
+                              borderRadius: ExcelRadius.pill,
+                              border: Border.all(
+                                color: scheme.surface,
+                                width: 1.4,
+                              ),
+                            ),
+                            child: Text(
+                              isLive ? 'Live' : 'Next',
+                              style: const TextStyle(
+                                fontFamily: 'GoogleSansFlex',
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                height: 1.1,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    shortLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: ExcelTypography.labelSm(
+                      color: scheme.onSurface.withValues(alpha: 0.88),
+                    ).copyWith(fontSize: 10.5),
+                  ),
+                ],
+              ),
             ),
           );
         },
       ),
     );
   }
+}
 
-  Widget _buildCarouselCard({
-    required String title,
-    required String imagePath,
-  }) {
+class _StoryMonogram extends StatelessWidget {
+  final String name;
+
+  const _StoryMonogram({required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final letter = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'E';
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        image: DecorationImage(image: AssetImage(imagePath), fit: BoxFit.cover),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            blurRadius: 15,
-            spreadRadius: 2,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF691701).withOpacity(0.4),
-              Colors.black.withOpacity(0.8),
-            ],
+      color: context.excelColors.primaryContainer,
+      child: Center(
+        child: Text(
+          letter,
+          style: ExcelTypography.titleMd(
+            color: context.excelColors.primary,
           ),
         ),
-        child: Stack(
-          children: [
-            Positioned(
-              left: 20,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'HIGHLIGHTS',
-                      style: GoogleFonts.mulish(
-                        color: Colors.white70,
-                        fontSize: 8,
-                        fontWeight: FontWeight.w400,
-                        height: 1.0,
-                        letterSpacing: 0.15 * 8,
-                      ),
-                    ),
-                    Text(
-                      title[0].toUpperCase() + title.substring(1).toLowerCase(),
-                      style: GoogleFonts.mulish(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        height: 1.0,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
+}
 
-  Widget _buildEventCountdown() {
-    return StreamBuilder<Duration>(
-      stream: _timerStream,
-      builder: (context, snapshot) {
-        final duration = snapshot.data ?? _calculateTimeRemaining();
-        final now = DateTime.now().toLocal();
-        final endDate = DateTime(2026, 1, 11, 23, 59, 59);
-
-        // Check if event has ended
-        if (now.isAfter(endDate)) {
-          return Container(
-            margin: const EdgeInsets.symmetric(horizontal: 20),
-            padding: const EdgeInsets.all(20),
-            // decoration: BoxDecoration(
-            //   borderRadius: BorderRadius.circular(20),
-            //   gradient: LinearGradient(
-            //     begin: Alignment.topLeft,
-            //     end: Alignment.bottomRight,
-            //     colors: [
-            //       Color(0xFF691701).withOpacity(0.8),
-            //       Colors.black.withOpacity(0.9),
-            //     ],
-            //   ),
-            //   boxShadow: [
-            //     BoxShadow(
-            //       color: Color(0xFF691701).withOpacity(0.3),
-            //       blurRadius: 20,
-            //       spreadRadius: 2,
-            //     ),
-            //   ],
-            // ),
-            child: Center(
-              child: Text(
-                'EXCEL 2025 HAS CONCLUDED',
-                style: GoogleFonts.nixieOne(
-                  fontSize: 34,
-                  fontWeight: FontWeight.normal,
-                  color: Color(0xFFFCF0A6),
-                  letterSpacing: 3,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          );
-        }
-
-        // Check if event is ongoing
-        if (duration.inSeconds <= 0) {
-          return Container(
-            margin: const EdgeInsets.symmetric(horizontal: 50),
-            padding: const EdgeInsets.all(20),
-            // decoration: BoxDecoration(
-            //   borderRadius: BorderRadius.circular(20),
-            //   gradient: LinearGradient(
-            //     begin: Alignment.topLeft,
-            //     end: Alignment.bottomRight,
-            //     colors: [
-            //       Color(0xFFF7B83F).withOpacity(0.9),
-            //       Color(0xFF691701).withOpacity(0.9),
-            //     ],
-            //   ),
-            //   boxShadow: [
-            //     BoxShadow(
-            //       color: Color(0xFFF7B83F).withOpacity(0.4),
-            //       blurRadius: 25,
-            //       spreadRadius: 3,
-            //     ),
-            //   ],
-            // ),
-            child: Column(
-              children: [
-                Text(
-                  'EXCEL 2025 IS LIVE!',
-                  style: GoogleFonts.nixieOne(
-                    fontSize: 36,
-                    fontWeight: FontWeight.normal,
-                    color: Color(0xFFFCF0A6),
-                    letterSpacing: 3,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                // const SizedBox(height: 8),
-                // Text(
-                //   'EXCEL 2025 IN PROGRESS',
-                //   style: GoogleFonts.mulish(
-                //     fontSize: 14,
-                //     fontWeight: FontWeight.w600,
-                //     color: Colors.white.withOpacity(0.9),
-                //     letterSpacing: 1,
-                //   ),
-                // ),
-              ],
-            ),
-          );
-        }
-
-        final days = duration.inDays;
-        final hours = duration.inHours % 24;
-        final minutes = duration.inMinutes % 60;
-        final seconds = duration.inSeconds % 60;
-
-        final screenWidth = MediaQuery.of(context).size.width;
-        final isSmallScreen = screenWidth < 360;
-        final containerPadding = screenWidth * 0.05;
-
-        return Container(
-          margin: EdgeInsets.symmetric(horizontal: screenWidth * 0.05),
-          padding: EdgeInsets.all(containerPadding),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xFF691701).withOpacity(0.6),
-                Colors.black.withOpacity(0.8),
-              ],
-            ),
-            border: Border.all(
-              color: Color(0xFFF7B83F).withOpacity(0.3),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0xFF691701).withOpacity(0.3),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              ShaderMask(
-                shaderCallback: (bounds) => LinearGradient(
-                  colors: [Color(0xFFFCF0A6), Color(0xFFF7B83F)],
-                ).createShader(bounds),
-                child: Text(
-                  'EXCEL 2025 IN',
-                  style: GoogleFonts.aldrich(
-                    fontSize: isSmallScreen ? 10 : 12,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    letterSpacing: isSmallScreen ? 2 : 3,
-                  ),
-                ),
-              ),
-              SizedBox(height: containerPadding * 0.8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: isSmallScreen ? 2 : 5,
-                children: [
-                  _buildTimeUnit(
-                    days.toString().padLeft(2, '0'),
-                    'DAYS',
-                    screenWidth,
-                    isSmallScreen,
-                  ),
-                  _buildTimeDivider(isSmallScreen),
-                  _buildTimeUnit(
-                    hours.toString().padLeft(2, '0'),
-                    'HOURS',
-                    screenWidth,
-                    isSmallScreen,
-                  ),
-                  _buildTimeDivider(isSmallScreen),
-                  _buildTimeUnit(
-                    minutes.toString().padLeft(2, '0'),
-                    'MINS',
-                    screenWidth,
-                    isSmallScreen,
-                  ),
-                  _buildTimeDivider(isSmallScreen),
-                  _buildTimeUnit(
-                    seconds.toString().padLeft(2, '0'),
-                    'SECS',
-                    screenWidth,
-                    isSmallScreen,
-                  ),
-                ],
-              ),
-              SizedBox(height: containerPadding * 0.6),
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: screenWidth * 0.04,
-                  vertical: screenWidth * 0.02,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.3),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'JAN 9 - JAN 11, 2026',
-                      style: GoogleFonts.mulish(
-                        fontSize: isSmallScreen ? 10 : 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFFFCF0A6),
-                        letterSpacing: isSmallScreen ? 0.5 : 1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildTimeUnit(
-    String value,
-    String label,
-    double screenWidth,
-    bool isSmallScreen,
-  ) {
-    final unitWidth = screenWidth * (isSmallScreen ? 0.14 : 0.16);
-    final fontSize = isSmallScreen ? 18.0 : 22.0;
-    final labelFontSize = isSmallScreen ? 7.0 : 9.0;
-
-    return SizedBox(
-      width: unitWidth,
-      child: Column(
-        children: [
-          Container(
-            width: unitWidth,
-            padding: EdgeInsets.symmetric(
-              horizontal: screenWidth * 0.02,
-              vertical: screenWidth * 0.02,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.5),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: Color(0xFFF7B83F).withOpacity(0.3),
-                width: 1,
-              ),
-            ),
-            child: Center(
-              child: Text(
-                value,
-                style: GoogleFonts.aldrich(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFFFCF0A6),
-                  height: 1.0,
-                ),
-              ),
-            ),
-          ),
-          SizedBox(height: screenWidth * 0.015),
-          Text(
-            label,
-            style: GoogleFonts.mulish(
-              fontSize: labelFontSize,
-              fontWeight: FontWeight.w600,
-              color: Colors.white.withOpacity(0.7),
-              letterSpacing: isSmallScreen ? 0.5 : 1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTimeDivider(bool isSmallScreen) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: isSmallScreen ? 15 : 20),
-      child: Text(
-        ':',
-        style: GoogleFonts.montserrat(
-          fontSize: isSmallScreen ? 16 : 20,
-          fontWeight: FontWeight.w700,
-          color: Color(0xFFF7B83F).withOpacity(0.6),
-          height: 1.0,
-        ),
-      ),
-    );
-  }
+/// Realistic debug-only preview events matching the exact `EventModel` schema
+/// so the Instagram-story upcoming row can be tested while signed out.
+List<EventModel> _debugPreviewUpcomingEvents() {
+  final now = DateTime.now();
+  return [
+    EventModel(
+      id: 101,
+      name: 'Remap 2.0',
+      icon: 'assets/images/remap.png',
+      eventType: 'talk',
+      category: 'Flagship',
+      venue: 'Main Auditorium, MEC',
+      needRegistration: true,
+      day: 1,
+      datetime: now.add(const Duration(minutes: 20)),
+      prizeMoney: null,
+      about: 'Hardware demos and live keynote drops.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 102,
+      name: 'CyberQuest',
+      icon: 'assets/images/cyberquest.png',
+      eventType: 'competition',
+      category: 'CS Tech',
+      venue: 'CCF Lab, MEC Kochi',
+      needRegistration: true,
+      day: 1,
+      datetime: now.add(const Duration(hours: 2, minutes: 30)),
+      prizeMoney: 15000,
+      about: 'Fast-paced Jeopardy CTF battle.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 103,
+      name: 'Decode Die',
+      icon: 'assets/images/bts.png',
+      eventType: 'competition',
+      category: 'Hardware',
+      venue: 'EC Block, Room 302',
+      needRegistration: true,
+      day: 1,
+      datetime: now.add(const Duration(hours: 5)),
+      prizeMoney: 8000,
+      about: 'Chip architecture reverse-engineering challenge.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 104,
+      name: 'Logo Talk',
+      icon: 'assets/images/lol.png',
+      eventType: 'workshop',
+      category: 'Design',
+      venue: 'Seminar Hall B',
+      needRegistration: true,
+      day: 2,
+      datetime: now.add(const Duration(days: 1, hours: 1)),
+      prizeMoney: null,
+      about: 'Inside the Excel 2026 Multiverse identity.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 105,
+      name: 'Blinding',
+      icon: 'assets/images/blindinglights.png',
+      eventType: 'proshow',
+      category: 'Proshow',
+      venue: 'Open Air Stage',
+      needRegistration: false,
+      day: 2,
+      datetime: now.add(const Duration(days: 1, hours: 8)),
+      prizeMoney: null,
+      about: 'Night concert and laser showcase.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 106,
+      name: 'HackMEC',
+      icon: 'assets/images/multiverse_bg_light.jpg',
+      eventType: 'competition',
+      category: 'Flagship',
+      venue: 'Innovation Hub',
+      needRegistration: true,
+      day: 3,
+      datetime: now.add(const Duration(days: 2, hours: 2)),
+      prizeMoney: 50000,
+      about: '24-hour product build sprint.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+  ];
 }

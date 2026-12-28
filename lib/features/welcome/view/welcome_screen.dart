@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/features/navigation/main_navigation_screen.dart';
 import 'package:excelapp2025/features/welcome/bloc/welcome_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -28,7 +29,15 @@ class WelcomeScreen extends StatelessWidget {
         body: BlocListener<WelcomeBloc, WelcomeState>(
           listener: (context, state) {
             if (state is WelcomeNavigateToHomeActionState) {
-              Navigator.pushReplacementNamed(context, '/home');
+              // Instant clean handoff so Home's own staggered GPU entrance
+              // (logo -> title/tagline -> card -> dock) takes center stage smoothly!
+              Navigator.of(context).pushReplacement(
+                PageRouteBuilder(
+                  opaque: true,
+                  transitionDuration: Duration.zero,
+                  pageBuilder: (_, __, ___) => const MainNavigationScreen(),
+                ),
+              );
             }
           },
           child: const WelcomeScreenView(),
@@ -130,14 +139,6 @@ class _Excel2026Emblem extends StatelessWidget {
   }
 }
 
-/// Grayscale color filter so floating Slide 1 cards blend calmly into the frosted scene.
-const ColorFilter _monochromeFilter = ColorFilter.matrix(<double>[
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0.2126, 0.7152, 0.0722, 0, 0,
-  0,      0,      0,      1, 0,
-]);
-
 class WelcomeScreenView extends StatefulWidget {
   const WelcomeScreenView({super.key});
 
@@ -183,6 +184,22 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
         setState(() => _pageOffset = page);
       }
     });
+  }
+
+  bool _precached = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precached) {
+      _precached = true;
+      // Pre-decode Home's opening hero image so Onboarding -> Home is instant & silky.
+      precacheImage(
+        ResizeImage(const AssetImage('assets/images/bts.png'), width: 960),
+        context,
+      );
+      precacheImage(const AssetImage(ExcelAssets.logoLockup), context);
+    }
   }
 
   @override

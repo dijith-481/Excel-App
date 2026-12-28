@@ -135,8 +135,8 @@ abstract final class ExcelGlass {
   static const double darkTintMix = 0.06;
 
   /// Opacity for the floating navigation dock.
-  static const double navLightOpacity = 0.88;
-  static const double navDarkOpacity = 0.78;
+  static const double navLightOpacity = 0.52;
+  static const double navDarkOpacity = 0.46;
 
   /// Opacity for compact frosted cards.
   static const double cardLightOpacity = 0.86;
