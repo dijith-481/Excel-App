@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:ui';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:in_app_update/in_app_update.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -14,9 +20,9 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _scaleAnimation;
+  late final AnimationController _animationController;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<double> _scaleAnimation;
 
   @override
   void initState() {
@@ -24,45 +30,39 @@ class _SplashScreenState extends State<SplashScreen>
 
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 1400),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeIn),
+        curve: const Interval(0.0, 0.6, curve: ExcelMotion.easeOut),
       ),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
+    _scaleAnimation = Tween<double>(begin: 0.88, end: 1.0).animate(
       CurvedAnimation(
         parent: _animationController,
-        curve: const Interval(0.0, 0.6, curve: Curves.easeOutBack),
+        curve: const Interval(0.0, 0.7, curve: ExcelMotion.spring),
       ),
     );
 
     _animationController.forward();
-
     _initializeApp();
   }
 
   Future<void> _initializeApp() async {
-    // First check internet connectivity
     final hasInternet = await _checkInternetConnection();
-
     if (!hasInternet) {
-      _showNoInternetDialog();
+      if (mounted) _showNoInternetDialog();
       return;
     }
-
-    // If internet is available, proceed with update check
     _checkForUpdate();
   }
 
   Future<bool> _checkInternetConnection() async {
     try {
       final connectivityResults = await Connectivity().checkConnectivity();
-      // Check if any connection type is available (WiFi, Mobile, Ethernet, etc.)
       return connectivityResults.isNotEmpty &&
           !connectivityResults.contains(ConnectivityResult.none);
     } catch (e) {
@@ -71,96 +71,77 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   void _showNoInternetDialog() {
+    final scheme = context.excelColors;
+    final surfaces = context.excelSurfaces;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [const Color(0xFF1A1A1A), const Color(0xFF2D2D2D)],
+        elevation: 0,
+        child: FrostedGlassContainer(
+          borderRadius: ExcelRadius.xlAll,
+          color: surfaces.glassCardBackground,
+          borderWidth: 0,
+          padding: const EdgeInsets.all(ExcelSpacing.lg),
+          boxShadow: [
+            BoxShadow(
+              color: surfaces.ambientShadow,
+              blurRadius: 32,
+              offset: const Offset(0, 12),
             ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: const Color(0xFFD56807).withOpacity(0.3),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFD56807).withOpacity(0.2),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
-            ],
-          ),
+          ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(ExcelSpacing.md),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFFD56807).withOpacity(0.1),
+                  color: scheme.primary.withValues(alpha: 0.10),
                 ),
-                child: const Icon(
-                  Icons.wifi_off_rounded,
-                  color: Color(0xFFD56807),
-                  size: 48,
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedWifiOff01,
+                  color: scheme.primary,
+                  size: 36,
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: ExcelSpacing.md),
               Text(
-                'No Internet Connection',
-                style: GoogleFonts.montserrat(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
+                'No internet connection',
+                style: ExcelTypography.titleLg(color: scheme.onSurface),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: ExcelSpacing.sm),
               Text(
-                'Please check your internet connection and try again.',
-                style: GoogleFonts.mulish(
-                  color: Colors.white70,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                ),
+                'Please check your connection and try again.',
+                style: ExcelTypography.bodyMd(color: scheme.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: ExcelSpacing.lg),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () {
-                        SystemNavigator.pop();
-                      },
+                      onPressed: () => SystemNavigator.pop(),
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(
-                          color: Color(0xFFD56807),
-                          width: 1.5,
+                        foregroundColor: scheme.primary,
+                        side: BorderSide(
+                          color: scheme.primary.withValues(alpha: 0.25),
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: ExcelRadius.pill,
                         ),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                       child: Text(
                         'Exit',
-                        style: GoogleFonts.mulish(
-                          color: const Color(0xFFD56807),
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: ExcelTypography.labelLg(color: scheme.primary),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: ExcelSpacing.sm + 4),
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () async {
@@ -168,25 +149,13 @@ class _SplashScreenState extends State<SplashScreen>
                         final hasInternet = await _checkInternetConnection();
                         if (hasInternet) {
                           _checkForUpdate();
-                        } else {
+                        } else if (mounted) {
                           _showNoInternetDialog();
                         }
                       },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFD56807),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        elevation: 4,
-                      ),
                       child: Text(
                         'Retry',
-                        style: GoogleFonts.mulish(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: ExcelTypography.labelLg(color: scheme.onPrimary),
                       ),
                     ),
                   ),
@@ -202,24 +171,19 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _checkForUpdate() async {
     try {
       final updateInfo = await InAppUpdate.checkForUpdate();
-
       if (updateInfo.updateAvailability == UpdateAvailability.updateAvailable) {
-        // Force immediate update - user must update to continue
         await InAppUpdate.performImmediateUpdate();
-        // After update completes, navigate to welcome
         _navigateToWelcome();
       } else {
-        // No update available, proceed normally
         _navigateToWelcome();
       }
     } catch (e) {
-      // If update check fails, continue to app
       _navigateToWelcome();
     }
   }
 
   void _navigateToWelcome() {
-    Timer(const Duration(milliseconds: 2500), () {
+    Timer(const Duration(milliseconds: 2200), () {
       if (mounted) {
         Navigator.pushReplacementNamed(context, '/welcome');
       }
@@ -234,23 +198,47 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final surfaces = context.excelSurfaces;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
+      backgroundColor: surfaces.onboardingBase,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            'assets/images/welcome_background.png',
-            fit: BoxFit.cover,
+          // Soft ambient Multiverse aura
+          Positioned(
+            top: -120,
+            right: -80,
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
+              child: Container(
+                width: 320,
+                height: 320,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ExcelColors.brandMagenta.withValues(
+                    alpha: isDark ? 0.28 : 0.14,
+                  ),
+                ),
+              ),
+            ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withOpacity(0.3),
-                  Colors.black.withOpacity(0.6),
-                ],
+          Positioned(
+            bottom: -100,
+            left: -90,
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
+              child: Container(
+                width: 280,
+                height: 280,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ExcelColors.brandCoral.withValues(
+                    alpha: isDark ? 0.22 : 0.12,
+                  ),
+                ),
               ),
             ),
           ),
@@ -263,44 +251,18 @@ class _SplashScreenState extends State<SplashScreen>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Image.asset(
-                      'assets/icons/navlogo.png',
-                      width: 150,
-                      height: 150,
+                      isDark ? ExcelAssets.logoWhite : ExcelAssets.logoLockup,
+                      width: 210,
+                      fit: BoxFit.contain,
                     ),
-                    const SizedBox(height: 30),
-                    ShaderMask(
-                      shaderCallback: (bounds) => const RadialGradient(
-                        center: Alignment(0.33, -0.15),
-                        radius: 0.8,
-                        colors: [
-                          Color(0xFFFFE44A),
-                          Color(0xFFFDDD4F),
-                          Color(0xFFFFB946),
-                          Color(0xFFFFB02F),
-                          Color(0xFFFFDD3A),
-                          Color(0xFFF8B22A),
-                        ],
-                        stops: [0.0, 0.1816, 0.4087, 0.6538, 0.8706, 1.0],
-                      ).createShader(bounds),
-                      child: Text(
-                        'EXCEL 2025',
-                        style: GoogleFonts.montserrat(
-                          fontWeight: FontWeight.w300,
-                          fontSize: 36,
-                          height: 1.0,
-                          letterSpacing: 0.12 * 36,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 50),
+                    const SizedBox(height: ExcelSpacing.xl),
                     SizedBox(
-                      width: 30,
-                      height: 30,
+                      width: 24,
+                      height: 24,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2,
+                        strokeWidth: 2.2,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          const Color(0xFFFCF0A6).withOpacity(0.7),
+                          scheme.primary.withValues(alpha: 0.72),
                         ),
                       ),
                     ),

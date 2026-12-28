@@ -1,11 +1,15 @@
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/calendar/view/calendar_screen.dart';
 import 'package:excelapp2025/features/discover/view/discover_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/home_content.dart';
-import 'package:excelapp2025/features/home/widgets/excel_sheet.dart';
 import 'package:excelapp2025/features/profile/view/profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -22,211 +26,190 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     ProfileScreen(),
   ];
 
+  static const List<_NavDestination> _destinations = [
+    _NavDestination(
+      label: 'Home',
+      icon: HugeIcons.strokeRoundedHome01,
+    ),
+    _NavDestination(
+      label: 'Explore',
+      icon: HugeIcons.strokeRoundedCompass01,
+    ),
+    _NavDestination(
+      label: 'Schedule',
+      icon: HugeIcons.strokeRoundedCalendar03,
+    ),
+    _NavDestination(
+      label: 'You',
+      icon: HugeIcons.strokeRoundedUser,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<IndexCubit, IndexState>(
       builder: (context, state) {
         return Scaffold(
+          extendBody: true,
           body: Stack(
             children: [
               IndexedStack(index: state.navBarIndex, children: _screens),
-              _buildCustomBottomNavBar(state.navBarIndex),
+              _FloatingFrostedNavBar(
+                selectedIndex: state.navBarIndex,
+                destinations: _destinations,
+                onSelected: (index) {
+                  context.read<IndexCubit>().updateNavIndex(index);
+                },
+              ),
             ],
           ),
         );
       },
     );
   }
+}
 
-  Widget _buildCustomBottomNavBar(int selectedNavIndex) {
+class _NavDestination {
+  final String label;
+  final List<List<dynamic>> icon;
+
+  const _NavDestination({
+    required this.label,
+    required this.icon,
+  });
+}
+
+/// Borderless floating frosted-glass pill navigation dock with 4 items
+/// (`Home`, `Explore`, `Schedule`, `You`).
+class _FloatingFrostedNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final List<_NavDestination> destinations;
+  final ValueChanged<int> onSelected;
+
+  const _FloatingFrostedNavBar({
+    required this.selectedIndex,
+    required this.destinations,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final surfaces = context.excelSurfaces;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Stack(
-        alignment: Alignment.bottomCenter,
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            height: 80,
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.5),
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(14),
-                topRight: Radius.circular(14),
-              ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          ExcelSpacing.pageMargin,
+          0,
+          ExcelSpacing.pageMargin,
+          bottomPadding + ExcelSpacing.md,
+        ),
+        child: FrostedGlassContainer(
+          height: 64,
+          borderRadius: ExcelRadius.pill,
+          blurSigma: ExcelGlass.blurSigma,
+          color: surfaces.glassNavBackground,
+          borderWidth: 0,
+          padding: const EdgeInsets.all(6),
+          boxShadow: [
+            BoxShadow(
+              color: surfaces.ambientShadow,
+              blurRadius: 28,
+              offset: const Offset(0, 10),
+              spreadRadius: -4,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _buildNavItem(
-                    index: 0,
-                    iconPath: 'assets/icons/home.png',
-                    isSelected: selectedNavIndex == 0,
-                  ),
-                ),
-                Expanded(
-                  child: _buildNavItem(
-                    index: 1,
-                    iconPath: 'assets/icons/discover.png',
-                    isSelected: selectedNavIndex == 1,
-                  ),
-                ),
-                const SizedBox(width: 88),
-                Expanded(
-                  child: _buildNavItem(
-                    index: 2,
-                    iconPath: 'assets/icons/calendar.png',
-                    isSelected: selectedNavIndex == 2,
-                  ),
-                ),
-                Expanded(
-                  child: _buildNavItem(
-                    index: 3,
-                    iconPath: 'assets/icons/user.png',
-                    isSelected: selectedNavIndex == 3,
-                  ),
-                ),
-              ],
-            ),
+          ],
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(destinations.length, (index) {
+              final destination = destinations[index];
+              final isSelected = index == selectedIndex;
+
+              return _NavPillItem(
+                destination: destination,
+                isSelected: isSelected,
+                activePillColor: surfaces.glassNavActivePill,
+                activeContentColor: surfaces.glassNavActiveContent,
+                inactiveContentColor: surfaces.glassNavInactiveContent,
+                onTap: () => onSelected(index),
+              );
+            }),
           ),
-          Positioned(
-            bottom: 40,
-            child: Container(
-              width: 75,
-              height: 75,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.fromRGBO(247, 184, 63, 1.0),
-                    Color.fromARGB(255, 235, 215, 148),
-                    Colors.black,
-                  ],
-                  stops: [0.0, 0.4, 1.0],
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(1),
-                child: Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.black,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: InkWell(
-                      onTap: () {
-                        showModalBottomSheet<dynamic>(
-                          isScrollControlled: true,
-                          useRootNavigator: true,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(40),
-                              topRight: Radius.circular(40),
-                            ),
-                          ),
-                          constraints: BoxConstraints(
-                            minWidth: MediaQuery.of(context).size.width,
-                          ),
-                          context: context,
-                          builder: (context) =>
-                              Wrap(children: const <Widget>[AboutExcelPopUp()]),
-                          isDismissible: true,
-                        );
-                      },
-                      child: Image.asset(
-                        'assets/icons/navlogo.png',
-                        width: 48,
-                        height: 48,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  Widget _buildNavItem({
-    required int index,
-    required String iconPath,
-    required bool isSelected,
-  }) {
-    final String selectedIconPath = iconPath.replaceFirst(
-      '.png',
-      '_selected.png',
-    );
+class _NavPillItem extends StatelessWidget {
+  final _NavDestination destination;
+  final bool isSelected;
+  final Color activePillColor;
+  final Color activeContentColor;
+  final Color inactiveContentColor;
+  final VoidCallback onTap;
 
-    final gradient = const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color.fromRGBO(247, 184, 63, 0.66), Color(0xFFFCF0A6)],
-    );
+  const _NavPillItem({
+    required this.destination,
+    required this.isSelected,
+    required this.activePillColor,
+    required this.activeContentColor,
+    required this.inactiveContentColor,
+    required this.onTap,
+  });
 
-    return IconButton(
-      onPressed: () {
-        context.read<IndexCubit>().updateNavIndex(index);
-      },
-      icon: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minWidth: 44,
-          maxWidth: 65,
-          minHeight: 44,
-          maxHeight: 47,
-        ),
-        child: Center(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            switchInCurve: Curves.easeInOut,
-            switchOutCurve: Curves.easeInOut,
-            transitionBuilder: (child, animation) {
-              return FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(scale: animation, child: child),
-              );
-            },
-            child: isSelected
-                ? SizedBox(
-                    key: ValueKey('selected_$index'),
-                    width: 78,
-                    height: 44,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeInOut,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0xFF691701),
-                            Color.fromRGBO(105, 23, 1, 0.5),
-                          ],
+  @override
+  Widget build(BuildContext context) {
+    final iconColor = isSelected ? activeContentColor : inactiveContentColor;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: ExcelRadius.pill,
+        splashColor: activePillColor,
+        highlightColor: Colors.transparent,
+        child: AnimatedContainer(
+          duration: ExcelMotion.springMorph,
+          curve: ExcelMotion.easeOut,
+          height: 52,
+          padding: EdgeInsets.symmetric(
+            horizontal: isSelected ? 20 : 16,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? activePillColor : Colors.transparent,
+            borderRadius: ExcelRadius.pill,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              HugeIcon(
+                icon: destination.icon,
+                color: iconColor,
+                size: 22,
+                strokeWidth: isSelected ? 2.1 : 1.7,
+              ),
+              AnimatedSize(
+                duration: ExcelMotion.springMorph,
+                curve: ExcelMotion.easeOut,
+                child: isSelected
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          destination.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          style: ExcelTypography.labelLg(
+                            color: activeContentColor,
+                          ),
                         ),
-                      ),
-                      child: Center(
-                        child: Image.asset(
-                          selectedIconPath,
-                          width: 19,
-                          height: 19,
-                        ),
-                      ),
-                    ),
-                  )
-                : ShaderMask(
-                    key: ValueKey('unselected_$index'),
-                    shaderCallback: (bounds) => gradient.createShader(bounds),
-                    blendMode: BlendMode.srcIn,
-                    child: Image.asset(
-                      iconPath,
-                      width: 19,
-                      height: 19,
-                      color: Colors.white,
-                    ),
-                  ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
           ),
         ),
       ),

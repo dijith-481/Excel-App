@@ -27,6 +27,7 @@ dependencies:
   image_picker: ^1.2.1
   dropdown_search: ^6.0.2
   connectivity_plus: ^6.1.2
+  hugeicons: ^4.5.0
 
 dev_dependencies:
   flutter_test:
@@ -41,6 +42,10 @@ flutter:
   - assets/images/
   - assets/icons/
   - assets/logos/
+  fonts:
+  - family: GoogleSansFlex
+    fonts:
+      - asset: assets/fonts/GoogleSansFlex.ttf
 
 flutter_launcher_icons:
   android: true

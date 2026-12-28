@@ -1,3 +1,6 @@
+import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
+import 'package:excelapp2025/core/favorites/favorites_event.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/data/repository/event_repo.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
@@ -5,13 +8,11 @@ import 'package:excelapp2025/features/home/view/notifications/views/notification
 import 'package:excelapp2025/features/navigation/main_navigation_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/splash/splash_screen.dart';
+import 'package:excelapp2025/features/welcome/view/welcome_screen.dart';
 import 'package:excelapp2025/firebase_options.dart';
-import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
-import 'package:excelapp2025/core/favorites/favorites_event.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:excelapp2025/features/welcome/view/welcome_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 void main() async {
@@ -21,7 +22,7 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(MyApp());
+  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
@@ -38,8 +39,10 @@ class MyApp extends StatelessWidget {
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        title: 'Excel 2025',
-        theme: ThemeData.dark(),
+        title: 'Excel 2026',
+        theme: ExcelTheme.light(),
+        darkTheme: ExcelTheme.dark(),
+        themeMode: ThemeMode.light,
         initialRoute: '/',
         routes: {
           '/': (context) => const SplashScreen(),
