@@ -10,6 +10,7 @@ import 'package:excelapp2025/features/home/view/home_content.dart';
 import 'package:excelapp2025/features/home/widgets/excel_legacy_overlay.dart';
 import 'package:excelapp2025/features/profile/view/profile_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -104,6 +105,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     return BlocConsumer<IndexCubit, IndexState>(
       listenWhen: (prev, curr) => prev.navBarIndex != curr.navBarIndex,
       listener: (context, state) {
+        // Always dismiss keyboard when switching tabs so it never leaks across pages!
+        FocusManager.instance.primaryFocus?.unfocus();
         if (!_visitedTabs.contains(state.navBarIndex)) {
           setState(() => _visitedTabs.add(state.navBarIndex));
         }
@@ -111,7 +114,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             (_pageController.page?.round() ?? -1) != state.navBarIndex) {
           _pageController.animateToPage(
             state.navBarIndex,
-            duration: const Duration(milliseconds: 380),
+            duration: const Duration(milliseconds: 340),
             curve: const Cubic(0.22, 1.0, 0.36, 1.0),
           );
         }
@@ -126,8 +129,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
               children: [
                 PageView(
                 controller: _pageController,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
+                pageSnapping: true,
                 onPageChanged: (index) {
+                  FocusManager.instance.primaryFocus?.unfocus();
                   if (!_visitedTabs.contains(index)) {
                     setState(() => _visitedTabs.add(index));
                   }
@@ -155,6 +160,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   excelButtonKey: _excelButtonKey,
                   destinations: _destinations,
                   onSelected: (index) {
+                    if (index == 0 && state.navBarIndex == 0) {
+                      context.read<IndexCubit>().requestHomeReset();
+                      return;
+                    }
                     if ((index == 1 && state.navBarIndex == 1) ||
                         (index == 2 && state.navBarIndex == 2)) {
                       context.read<IndexCubit>().requestExploreSearchFocus();
@@ -284,50 +293,69 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                       ],
                       child: LayoutBuilder(
                         builder: (context, constraints) {
-                          final slotWidth = constraints.maxWidth / destinations.length;
-                          return Stack(
-                            children: [
-                              // Single sliding highlight pill glides smoothly between tabs
-                              AnimatedPositioned(
-                                duration: const Duration(milliseconds: 300),
-                                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                                left: selectedIndex * slotWidth,
-                                top: 0,
-                                bottom: 0,
-                                width: slotWidth,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: activePill,
-                                    borderRadius: ExcelRadius.pill,
+                          final slotWidth =
+                              constraints.maxWidth / destinations.length;
+                          void selectByX(double dx) {
+                            final idx = (dx / slotWidth)
+                                .floor()
+                                .clamp(0, destinations.length - 1);
+                            if (idx != selectedIndex) {
+                              HapticFeedback.selectionClick();
+                              onSelected(idx);
+                            }
+                          }
+
+                          return GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onHorizontalDragStart: (d) =>
+                                selectByX(d.localPosition.dx),
+                            onHorizontalDragUpdate: (d) =>
+                                selectByX(d.localPosition.dx),
+                            child: Stack(
+                              children: [
+                                // Single sliding highlight pill glides smoothly between tabs
+                                AnimatedPositioned(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                                  left: selectedIndex * slotWidth,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: slotWidth,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: activePill,
+                                      borderRadius: ExcelRadius.pill,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Row(
-                                children: List.generate(destinations.length, (index) {
-                                  final destination = destinations[index];
-                                  final isSelected = index == selectedIndex;
-                                  final showSearchIcon =
-                                      index == 1 && isSelected;
+                                Row(
+                                  children: List.generate(destinations.length,
+                                      (index) {
+                                    final destination = destinations[index];
+                                    final isSelected = index == selectedIndex;
+                                    final showSearchIcon =
+                                        index == 1 && isSelected;
 
-                                  return Expanded(
-                                    child: _NavIconItem(
-                                      destination: showSearchIcon
-                                          ? const _NavDestination(
-                                              label: 'Search',
-                                              kind: _NavIconKind.explore,
-                                            )
-                                          : destination,
-                                      isSelected: isSelected,
-                                      useSearchGlyph: showSearchIcon,
-                                      activePillColor: activePill,
-                                      activeContentColor: activeContent,
-                                      inactiveContentColor: inactiveContent,
-                                      onTap: () => onSelected(index),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ],
+                                    return Expanded(
+                                      child: _NavIconItem(
+                                        destination: showSearchIcon
+                                            ? const _NavDestination(
+                                                label: 'Search',
+                                                kind: _NavIconKind.explore,
+                                              )
+                                            : destination,
+                                        isSelected: isSelected,
+                                        useSearchGlyph: showSearchIcon,
+                                        activePillColor: activePill,
+                                        activeContentColor: activeContent,
+                                        inactiveContentColor: inactiveContent,
+                                        onTap: () => onSelected(index),
+                                      ),
+                                    );
+                                  }),
+                                ),
+                              ],
+                            ),
                           );
                         },
                       ),

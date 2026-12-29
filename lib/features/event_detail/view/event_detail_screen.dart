@@ -427,8 +427,8 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     final heroFade = (1.0 - expandT * 1.4).clamp(0.0, 1.0);
     final compactHeaderT = ((expandT - 0.55) / 0.45).clamp(0.0, 1.0);
     final heroHeight = screenH * 0.46;
-    // Animate sheet top corners (32 -> 18)
-    final sheetRadius = lerpDouble(32.0, 18.0, expandT)!;
+    // Animate sheet top corners (32 -> 0 fullscreen feel)
+    final sheetRadius = lerpDouble(32.0, 0.0, expandT)!;
 
     // Choreographed entrance: bg image softly fades/settles in place while sheet rises up!
     final routeAnim = widget.routeAnimation;
@@ -472,21 +472,12 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       child: AnimatedBuilder(
         animation: Listenable.merge([bgAnim, sheetRiseAnim]),
         builder: (context, _) {
-          final bgT = bgAnim.value;
           final riseT = sheetRiseAnim.value;
-          // Morph sheet smoothly from tapped card's vertical position up to resting height
-          final cardStartY = widget.originRect != null
-              ? (widget.originRect!.top - screenH * 0.42).clamp(0.0, screenH * 0.56)
-              : screenH * 0.52;
-          final sheetOffsetY = (1.0 - riseT) * cardStartY;
           // Pull-down fraction when user drags sheet below resting 0.58
           final pullDownT = ((0.58 - _sheetExtent) / 0.34).clamp(0.0, 1.0);
           final pullBlur = pullDownT * 18.0;
           final dynamicHeroHeight =
               (screenH * (1.0 - _sheetExtent) + 56).clamp(heroHeight + 48, screenH);
-          final heroAlpha =
-              (bgT * (1.0 - expandT * 0.45) * (1.0 - pullDownT * 0.90))
-                  .clamp(0.0, 1.0);
 
           final heroPhoto = Stack(
             fit: StackFit.expand,
@@ -821,24 +812,10 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                 child: Opacity(
                                   opacity: compactHeaderT,
                                   child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      _buildMiniThumb(30),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          widget.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ExcelTypography.flex(
-                                            fontSize: 16,
-                                            wght: 820,
-                                            wdth: 104,
-                                            rond: 70,
-                                            slnt: -3,
-                                            color: scheme.onSurface,
-                                          ),
-                                        ),
-                                      ),
+                                      _buildMiniThumb(34),
                                       IconButton(
                                         icon: Icon(
                                           Icons.close_rounded,
@@ -1087,7 +1064,30 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                             ),
                             const SizedBox(height: 20),
 
-                            _buildTabBody(context),
+                            GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onHorizontalDragEnd: (details) {
+                                final vx = details.primaryVelocity ?? 0.0;
+                                if (vx < -280 && widget.selectedTabIndex < 3) {
+                                  widget.onTabSelected(
+                                    widget.selectedTabIndex + 1,
+                                  );
+                                } else if (vx > 280 &&
+                                    widget.selectedTabIndex > 0) {
+                                  widget.onTabSelected(
+                                    widget.selectedTabIndex - 1,
+                                  );
+                                }
+                              },
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                switchInCurve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                                child: KeyedSubtree(
+                                  key: ValueKey('tab-${widget.selectedTabIndex}'),
+                                  child: _buildTabBody(context),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),

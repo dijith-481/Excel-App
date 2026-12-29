@@ -6,6 +6,7 @@ class IndexState {
   bool isNavBarVisible;
   bool isReelsMode;
   int exploreSearchFocusTick;
+  int homeResetTick;
 
   IndexState({
     required this.quickAccessIndex,
@@ -13,5 +14,6 @@ class IndexState {
     this.isNavBarVisible = true,
     this.isReelsMode = false,
     this.exploreSearchFocusTick = 0,
+    this.homeResetTick = 0,
   });
 }

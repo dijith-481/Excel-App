@@ -4,8 +4,6 @@ import 'dart:ui';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
-import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
-import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
@@ -17,7 +15,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 import 'package:url_launcher/url_launcher.dart';
 
 class _HighlightClip {
@@ -160,7 +157,7 @@ class _HomeContentState extends State<HomeContent>
     super.initState();
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 780),
+      duration: const Duration(milliseconds: 1150),
     )..forward();
     _pageController.addListener(_onPageScroll);
     _cycleTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -259,7 +256,6 @@ class _HomeContentState extends State<HomeContent>
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.excelColors;
     final surfaces = context.excelSurfaces;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
@@ -306,11 +302,23 @@ class _HomeContentState extends State<HomeContent>
     // Active reel index for the right-edge indicator dots (0..N-1)
     final reelIndex = (_pageOffset.round() - 2).clamp(0, _highlightClips.length - 1);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
+    return BlocListener<IndexCubit, IndexState>(
+      listenWhen: (prev, curr) => prev.homeResetTick != curr.homeResetTick,
+      listener: (context, _) {
+        if (!_pageController.hasClients) return;
+        _lastNavVisible = true;
+        _lastNavScrollPage = 0.0;
+        _pageController.animateToPage(
+          0,
+          duration: const Duration(milliseconds: 420),
+          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+        );
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
             // Unified vertical PageView with 3 clear snap stops:
             // index 0 = Landing Hero, index 1 = Card View, index 2..N+1 = Reels clips.
             // Scrolling past the last Reel smoothly loops back to Home (index 0).
@@ -321,7 +329,7 @@ class _HomeContentState extends State<HomeContent>
                 scrollDirection: Axis.vertical,
                 // Crisp 3-stop snapping: Centered Hero (0) -> Card View (1) -> Reels (2+).
                 pageSnapping: true,
-                physics: const BouncingScrollPhysics(),
+                physics: const ClampingScrollPhysics(),
                 itemCount: _highlightClips.length + 2,
                 itemBuilder: (context, index) {
                   if (index < 2) {
@@ -526,6 +534,7 @@ class _HomeContentState extends State<HomeContent>
               ),
           ],
         ),
+      ),
     );
   }
 }
@@ -898,10 +907,12 @@ class _HomeHeroOverlay extends StatelessWidget {
     final surfaces = context.excelSurfaces;
     final screenW = MediaQuery.sizeOf(context).width;
 
-    // Calm staggered entrance curves (played once on Home mount):
-    final logoIn = Curves.easeOutCubic.transform((entrance / 0.45).clamp(0.0, 1.0));
-    final titleIn = Curves.easeOutCubic.transform(((entrance - 0.12) / 0.48).clamp(0.0, 1.0));
-    final actionsIn = Curves.easeOutCubic.transform(((entrance - 0.18) / 0.44).clamp(0.0, 1.0));
+    // Slow calm staggered entrance (blur -> crisp unblur + fade in):
+    final logoIn = Curves.easeOutCubic.transform((entrance / 0.65).clamp(0.0, 1.0));
+    final titleIn = Curves.easeOutCubic.transform(((entrance - 0.16) / 0.72).clamp(0.0, 1.0));
+    final actionsIn = Curves.easeOutCubic.transform(((entrance - 0.22) / 0.54).clamp(0.0, 1.0));
+    final logoBlur = (1.0 - logoIn) * 12.0;
+    final titleBlur = (1.0 - titleIn) * 10.0;
 
     // Midline of the 40x40 right-side action buttons
     final barCenterY = topPadding + 10 + 20;
@@ -1083,7 +1094,7 @@ class _HomeHeroOverlay extends StatelessWidget {
                   surfaceColor: actionSurface,
                   borderColor: actionBorder,
                   iconColor: actionIconColor,
-                  showBadge: true,
+                  showBadge: false,
                   onTap: onNotifications,
                 ),
               ],
@@ -1098,11 +1109,22 @@ class _HomeHeroOverlay extends StatelessWidget {
             child: Opacity(
               opacity: logoIn,
               child: Transform.scale(
-                scale: 0.86 + 0.14 * logoIn,
-                child: _Excel2026Mark(
-                  size: logoSize,
-                  whiteBlend: colorBlend,
-                ),
+                scale: 0.90 + 0.10 * logoIn,
+                child: logoBlur > 0.25
+                    ? ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: logoBlur,
+                          sigmaY: logoBlur,
+                        ),
+                        child: _Excel2026Mark(
+                          size: logoSize,
+                          whiteBlend: colorBlend,
+                        ),
+                      )
+                    : _Excel2026Mark(
+                        size: logoSize,
+                        whiteBlend: colorBlend,
+                      ),
               ),
             ),
           ),
@@ -1121,15 +1143,31 @@ class _HomeHeroOverlay extends StatelessWidget {
                   scaleX: 1.0,
                   scaleY: titleScaleY,
                   alignment: Alignment.topCenter,
-                  child: Text(
-                    'EXCEL 2026',
-                    maxLines: 1,
-                    textHeightBehavior: const TextHeightBehavior(
-                      applyHeightToFirstAscent: false,
-                      applyHeightToLastDescent: false,
-                    ),
-                    style: titleStyle,
-                  ),
+                  child: titleBlur > 0.25
+                      ? ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: titleBlur,
+                            sigmaY: titleBlur,
+                          ),
+                          child: Text(
+                            'EXCEL 2026',
+                            maxLines: 1,
+                            textHeightBehavior: const TextHeightBehavior(
+                              applyHeightToFirstAscent: false,
+                              applyHeightToLastDescent: false,
+                            ),
+                            style: titleStyle,
+                          ),
+                        )
+                      : Text(
+                          'EXCEL 2026',
+                          maxLines: 1,
+                          textHeightBehavior: const TextHeightBehavior(
+                            applyHeightToFirstAscent: false,
+                            applyHeightToLastDescent: false,
+                          ),
+                          style: titleStyle,
+                        ),
                 ),
               ),
             ),
@@ -1178,10 +1216,11 @@ class _FullscreenReelSlide extends StatefulWidget {
 }
 
 class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   bool _isLiked = false;
   Offset? _burstPosition;
   late final AnimationController _heartBurstController;
+  late final AnimationController _kenBurnsController;
 
   @override
   void initState() {
@@ -1194,10 +1233,15 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
           setState(() => _burstPosition = null);
         }
       });
+    _kenBurnsController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 9),
+    )..repeat(reverse: true);
   }
 
   @override
   void dispose() {
+    _kenBurnsController.dispose();
     _heartBurstController.dispose();
     super.dispose();
   }
@@ -1222,11 +1266,25 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              widget.clip.image,
-              fit: BoxFit.cover,
-              cacheWidth: 960,
-              gaplessPlayback: true,
+            // Subtle continuous Ken Burns drift/zoom gives static reel art gentle life
+            AnimatedBuilder(
+              animation: _kenBurnsController,
+              builder: (context, child) {
+                final t = Curves.easeInOutSine.transform(_kenBurnsController.value);
+                final scale = 1.0 + 0.075 * t;
+                final dx = -8.0 + 16.0 * t;
+                final dy = 6.0 - 12.0 * t;
+                return Transform.translate(
+                  offset: Offset(dx, dy),
+                  child: Transform.scale(scale: scale, child: child),
+                );
+              },
+              child: Image.asset(
+                widget.clip.image,
+                fit: BoxFit.cover,
+                cacheWidth: 960,
+                gaplessPlayback: true,
+              ),
             ),
             // Smooth multi-band progressive blur on TOP (behind sticky white header)
             Positioned(

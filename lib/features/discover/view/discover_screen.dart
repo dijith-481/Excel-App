@@ -9,11 +9,14 @@ import 'package:excelapp2025/features/discover/bloc/discover_event.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
+import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class DiscoverScreen extends StatelessWidget {
@@ -54,6 +57,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   final List<String> _allCategories = [
     'All',
     'Liked',
+    'Registered',
     'Workshops',
     'Talks',
     'General',
@@ -64,6 +68,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   final List<String> _eventCategories = [
     'All',
     'Liked',
+    'Registered',
     'Workshops',
     'Talks',
     'General',
@@ -71,6 +76,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   final List<String> _competitionCategories = [
     'All',
     'Liked',
+    'Registered',
     'CS-Tech',
     'Gen-Tech',
     'Non-Tech',
@@ -108,7 +114,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
 
   void _updateFilter() {
     final category = _currentCategories[_categoryIndex];
-    if (_mainTabIndex == 0 || category == 'Liked') {
+    if (_mainTabIndex == 0 || category == 'Liked' || category == 'Registered') {
       context.read<DiscoverBloc>().add(
         SearchEventsEvent(query: _searchController.text),
       );
@@ -117,6 +123,54 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
     final type = _mainTabIndex == 1 ? 'events' : 'competitions';
     context.read<DiscoverBloc>().add(
       FilterEventsByCategoryEvent(category: category, type: type),
+    );
+  }
+
+  List<EventModel> _fuzzyFilter(List<EventModel> source, String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return source;
+
+    final scored = <(EventModel, int)>[];
+    for (final e in source) {
+      final corpus =
+          '${e.name} ${e.about} ${e.category} ${e.eventType} ${e.venue}'
+              .toLowerCase();
+      if (corpus.contains(q)) {
+        scored.add((e, 100));
+        continue;
+      }
+      final nameScore = partialRatio(q, e.name.toLowerCase());
+      final allScore = tokenSetRatio(q, corpus);
+      final best = nameScore > allScore ? nameScore : allScore;
+      if (best >= 62) scored.add((e, best));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    return scored.map((pair) => pair.$1).toList();
+  }
+
+  void _openFirstMatchedEvent() {
+    // Production UX: close keyboard while keeping the search text intact!
+    _searchFocusNode.unfocus();
+    final state = context.read<DiscoverBloc>().state;
+    final List<EventModel> base =
+        (state is DiscoverLoaded && state.filteredEvents.isNotEmpty)
+            ? state.filteredEvents
+            : (kDebugMode ? _filterPreviewEvents() : const []);
+    final matched = _fuzzyFilter(base, _searchController.text);
+    if (matched.isEmpty) return;
+    final first = matched.first;
+    Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 420),
+        reverseTransitionDuration: const Duration(milliseconds: 420),
+        pageBuilder: (_, animation, __) => EventDetailScreen(
+          eventId: first.id,
+          previewEvent: first,
+          routeAnimation: animation,
+        ),
+        transitionsBuilder: (_, __, ___, child) => child,
+      ),
     );
   }
 
@@ -349,6 +403,10 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                                               child: TextField(
                                                 controller: _searchController,
                                                 focusNode: _searchFocusNode,
+                                                textInputAction:
+                                                    TextInputAction.search,
+                                                onSubmitted: (_) =>
+                                                    _openFirstMatchedEvent(),
                                                 style: ExcelTypography.flex(
                                                   fontSize: fontSize,
                                                   wght: 620,
@@ -456,7 +514,15 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const SizedBox(height: 10),
-                                _buildCategoryChips(),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: ExcelSpacing.pageMargin,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: ExcelRadius.pill,
+                                    child: _buildCategoryChips(),
+                                  ),
+                                ),
                               ],
                             ),
                     ),
@@ -629,14 +695,13 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(
-            horizontal: ExcelSpacing.pageMargin,
-          ),
+          padding: EdgeInsets.zero,
           itemCount: _currentCategories.length,
           separatorBuilder: (_, __) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             final label = _currentCategories[index];
             final isLikedChip = label == 'Liked';
+            final isRegisteredChip = label == 'Registered';
             final isSelected = _categoryIndex == index;
             // Zero per-chip BackdropFilter = silky 120fps Home <-> Discover swipe!
             return GestureDetector(
@@ -672,6 +737,14 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                         ),
                         const SizedBox(width: 4),
                       ],
+                      if (isRegisteredChip) ...[
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 12,
+                          color: isSelected ? Colors.white : scheme.onSurface,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         label,
                         style: ExcelTypography.labelSm(
@@ -691,7 +764,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
 
   bool _matchesCategoryChip(EventModel e, String chip) {
     final c = chip.toLowerCase();
-    if (c == 'all' || c == 'liked') return true;
+    if (c == 'all' || c == 'liked' || c == 'registered') return true;
     final cat = e.category.toLowerCase().trim();
     final type = e.eventType.toLowerCase().trim();
     final needle = c.endsWith('s') ? c.substring(0, c.length - 1) : c;
@@ -703,7 +776,6 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
 
   List<EventModel> _filterPreviewEvents() {
     final all = _debugPreviewExploreEvents();
-    final query = _searchController.text.trim().toLowerCase();
     final chip = _currentCategories[_categoryIndex];
 
     return all.where((e) {
@@ -711,11 +783,6 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
       if (_mainTabIndex == 1 && isComp) return false;
       if (_mainTabIndex == 2 && !isComp) return false;
       if (!_matchesCategoryChip(e, chip)) return false;
-      if (query.isNotEmpty &&
-          !e.name.toLowerCase().contains(query) &&
-          !e.about.toLowerCase().contains(query)) {
-        return false;
-      }
       return true;
     }).toList();
   }
@@ -742,7 +809,14 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
 
         final selectedChip = _currentCategories[_categoryIndex];
         final isLikedOnly = selectedChip == 'Liked';
+        final isRegisteredOnly = selectedChip == 'Registered';
         final favState = context.watch<FavoritesBloc>().state;
+        final profileState = context.watch<ProfileBloc>().state;
+        final registeredIds = profileState is ProfileLoaded
+            ? profileState.profileModel.registeredEvents
+                .map((e) => e.id)
+                .toSet()
+            : const <int>{};
         final List<EventModel> baseEvents;
         if (state is DiscoverLoaded && state.filteredEvents.isNotEmpty) {
           baseEvents = state.filteredEvents;
@@ -754,10 +828,13 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
           baseEvents = const [];
         }
 
-        // Apply active category chip cleanly in ALL views (fixes All tab chips!)
-        final events = baseEvents.where((e) {
+        // Apply active chip + fuzzy search cleanly across ALL views
+        final preFiltered = baseEvents.where((e) {
           if (isLikedOnly && !favState.isFavorite(e.id)) return false;
-          if (!isLikedOnly && !_matchesCategoryChip(e, selectedChip)) {
+          if (isRegisteredOnly && !registeredIds.contains(e.id)) return false;
+          if (!isLikedOnly &&
+              !isRegisteredOnly &&
+              !_matchesCategoryChip(e, selectedChip)) {
             return false;
           }
           final isComp = e.eventType.toLowerCase().contains('competition');
@@ -765,6 +842,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
           if (_mainTabIndex == 2 && !isComp) return false;
           return true;
         }).toList();
+        final events = _fuzzyFilter(preFiltered, _searchController.text);
 
         if (events.isEmpty) {
           return Padding(
@@ -840,7 +918,6 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
             _lastIndexByEventId[events[i].id] = i;
           }
         }
-        final currentGen = _filterGeneration;
         // Only animate FLIP glide right after an actual filter/search change —
         // NEVER animate recycled cards during fast scrolling!
         final bool shouldAnimateFlip =

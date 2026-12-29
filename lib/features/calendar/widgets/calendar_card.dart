@@ -5,6 +5,7 @@ import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/marquee_text.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
@@ -43,10 +44,11 @@ class _CalendarCardState extends State<CalendarCard>
   double _snapStart = 0.0;
   bool _triggeredHaptic = false;
   bool _isBlooming = false;
+  bool _isUnlikeAnim = false;
   int _bloomToken = 0;
 
-  static const double _maxDrag = 104.0;
-  static const double _triggerThreshold = 74.0;
+  static const double _maxDrag = 114.0;
+  static const double _triggerThreshold = 92.0;
 
   @override
   void initState() {
@@ -143,24 +145,32 @@ class _CalendarCardState extends State<CalendarCard>
   void _onHorizontalDragEnd(DragEndDetails details) {
     _triggeredHaptic = false;
     final vx = details.primaryVelocity ?? 0.0;
-    final didSwipeRight =
-        _dragX >= _triggerThreshold || (_dragX > 42 && vx > 650);
+    // Reversed swipe directions matching Explore:
+    // - Swipe LEFT  -> Like / Unlike (bloom on like, shrink-out on unlike)
+    // - Swipe RIGHT -> Open event detail
     final didSwipeLeft =
-        _dragX <= -_triggerThreshold || (_dragX < -42 && vx < -650);
+        _dragX <= -_triggerThreshold || (_dragX < -58 && vx < -820);
+    final didSwipeRight =
+        _dragX >= _triggerThreshold || (_dragX > 58 && vx > 820);
 
-    if (didSwipeRight && vx >= -200) {
+    if (didSwipeLeft && vx <= 200) {
       HapticFeedback.mediumImpact();
-      context.read<FavoritesBloc>().add(ToggleFavoriteEvent(widget.event.id));
+      final favBloc = context.read<FavoritesBloc>();
+      final wasFav = favBloc.state.isFavorite(widget.event.id);
+      favBloc.add(ToggleFavoriteEvent(widget.event.id));
       final token = ++_bloomToken;
       _snapStart = _dragX;
       _snapController.reset();
       _heartBloomController.reset();
-      setState(() => _isBlooming = true);
+      setState(() {
+        _isBlooming = true;
+        _isUnlikeAnim = wasFav;
+      });
       _runLikeBloom(token);
       return;
     }
 
-    if (didSwipeLeft && vx <= 200) {
+    if (didSwipeRight && vx >= -200) {
       HapticFeedback.mediumImpact();
       Future.delayed(const Duration(milliseconds: 100), () {
         if (mounted) _openDetail();
@@ -168,7 +178,7 @@ class _CalendarCardState extends State<CalendarCard>
     }
 
     _snapStart = _dragX;
-    _snapController.duration = const Duration(milliseconds: 320);
+    _snapController.duration = const Duration(milliseconds: 300);
     _snapController.forward(from: 0.0);
   }
 
@@ -176,13 +186,16 @@ class _CalendarCardState extends State<CalendarCard>
     try {
       await _heartBloomController.forward(from: 0.0);
       if (!mounted || token != _bloomToken) return;
-      _snapController.duration = const Duration(milliseconds: 680);
+      _snapController.duration = Duration(
+        milliseconds: _isUnlikeAnim ? 420 : 680,
+      );
       await _snapController.forward(from: 0.0);
       if (!mounted || token != _bloomToken) return;
       _heartBloomController.reset();
       _snapController.reset();
       setState(() {
         _isBlooming = false;
+        _isUnlikeAnim = false;
         _dragX = 0.0;
       });
     } catch (_) {
@@ -235,8 +248,8 @@ class _CalendarCardState extends State<CalendarCard>
     final periodStr = DateFormat('a').format(local).toUpperCase();
     final venueShort = event.venue.split(',').first.trim();
 
-    final likeReveal = (_dragX / _triggerThreshold).clamp(0.0, 1.0);
-    final openReveal = (-_dragX / _triggerThreshold).clamp(0.0, 1.0);
+    final likeReveal = (-_dragX / _triggerThreshold).clamp(0.0, 1.0);
+    final openReveal = (_dragX / _triggerThreshold).clamp(0.0, 1.0);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -293,8 +306,8 @@ class _CalendarCardState extends State<CalendarCard>
                 borderRadius: ExcelRadius.pill,
                 child: Stack(
                   children: [
-                    // Swipe RIGHT reveal: full-bleed solid red + slow-to-fast heart bloom
-                    if (_dragX > 0)
+                    // Swipe LEFT reveal: Like (bloom) / Unlike (shrink to tiny!)
+                    if (_dragX < -1.5 || _isBlooming)
                       Positioned.fill(
                         child: AnimatedBuilder(
                           animation: Listenable.merge([
@@ -304,46 +317,61 @@ class _CalendarCardState extends State<CalendarCard>
                           builder: (context, _) {
                             final rawBloom = const Cubic(0.65, 0.0, 0.85, 0.25)
                                 .transform(_heartBloomController.value);
-                            final heartScale =
-                                (0.85 + likeReveal * 0.40) + rawBloom * 42.0;
                             final fadeProgress =
                                 (_snapController.value / 0.72).clamp(0.0, 1.0);
-                            final heartOpacity = _isBlooming
-                                ? (1.0 -
-                                        Curves.easeOutCubic
-                                            .transform(fadeProgress))
-                                    .clamp(0.0, 1.0)
-                                : 1.0;
+                            final double heartScale;
+                            final double heartOpacity;
+                            final Color baseColor;
+
+                            if (_isUnlikeAnim) {
+                              heartScale =
+                                  (1.15 - rawBloom * 1.02).clamp(0.10, 1.15);
+                              heartOpacity = (1.0 - rawBloom * 0.90) *
+                                  (1.0 - Curves.easeOut.transform(fadeProgress));
+                              baseColor = const Color(0xFF475569);
+                            } else {
+                              heartScale =
+                                  (0.85 + likeReveal * 0.40) + rawBloom * 42.0;
+                              heartOpacity = _isBlooming
+                                  ? (1.0 -
+                                          Curves.easeOutCubic
+                                              .transform(fadeProgress))
+                                      .clamp(0.0, 1.0)
+                                  : 1.0;
+                              baseColor = const Color(0xFFE11D48);
+                            }
+
                             final bgAlpha = _isBlooming
-                                ? (0.96 *
+                                ? ((_isUnlikeAnim ? 0.80 : 0.96) *
                                         (1.0 -
-                                            Curves.easeOut
-                                                .transform(_snapController.value)))
+                                            Curves.easeOut.transform(
+                                                _snapController.value)))
                                     .clamp(0.0, 0.96)
                                 : (0.28 + likeReveal * 0.68);
                             final labelOpacity =
                                 (1.0 - rawBloom * 2.4).clamp(0.0, 1.0);
 
                             return Container(
-                              alignment: Alignment.centerLeft,
-                              color: const Color(0xFFE11D48)
-                                  .withValues(alpha: bgAlpha),
+                              alignment: Alignment.centerRight,
+                              color: baseColor.withValues(alpha: bgAlpha),
                               child: SizedBox(
-                                width: _dragX.clamp(64.0, 100.0),
+                                width: (-_dragX).clamp(64.0, 108.0),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Opacity(
-                                      opacity: heartOpacity,
+                                      opacity: heartOpacity.clamp(0.0, 1.0),
                                       child: Transform.scale(
                                         scale: heartScale,
                                         child: Icon(
-                                          Icons.favorite_rounded,
+                                          _isUnlikeAnim
+                                              ? Icons.heart_broken_rounded
+                                              : Icons.favorite_rounded,
                                           color: (likeReveal > 0.45 ||
                                                   _isBlooming)
                                               ? Colors.white
-                                              : const Color(0xFFE11D48),
+                                              : baseColor,
                                           size: 24,
                                         ),
                                       ),
@@ -353,13 +381,13 @@ class _CalendarCardState extends State<CalendarCard>
                                       Opacity(
                                         opacity: labelOpacity,
                                         child: Text(
-                                          'Like',
+                                          _isUnlikeAnim ? 'Removed' : 'Like',
                                           maxLines: 1,
                                           softWrap: false,
                                           style: ExcelTypography.labelSm(
                                             color: likeReveal > 0.45
                                                 ? Colors.white
-                                                : const Color(0xFFE11D48),
+                                                : baseColor,
                                           ).copyWith(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w800,
@@ -375,12 +403,12 @@ class _CalendarCardState extends State<CalendarCard>
                         ),
                       ),
 
-                    // Swipe LEFT reveal: solid accent `→ Open`
-                    if (_dragX < 0)
+                    // Swipe RIGHT reveal: solid accent `→ Open`
+                    if (_dragX > 1.5 && !_isBlooming)
                       Positioned.fill(
                         child: Container(
-                          padding: const EdgeInsets.only(right: 22),
-                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(left: 22),
+                          alignment: Alignment.centerLeft,
                           color: accent.withValues(
                             alpha: 0.85 + openReveal * 0.15,
                           ),
@@ -454,10 +482,8 @@ class _CalendarCardState extends State<CalendarCard>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      event.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                    MarqueeText(
+                                      text: event.name,
                                       style: ExcelTypography.flex(
                                         fontSize: 16,
                                         wght: 860,

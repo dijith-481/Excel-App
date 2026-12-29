@@ -10,13 +10,17 @@ import 'package:excelapp2025/features/calendar/bloc/calendar_state.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
 import 'package:excelapp2025/features/calendar/data/repository/calendar_repo.dart';
 import 'package:excelapp2025/features/calendar/widgets/calendar_card.dart';
+import 'package:excelapp2025/features/discover/data/models/event_model.dart';
+import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/home/view/home_content.dart'
     show debugPreviewUpcomingEvents;
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class CalendarScreen extends StatelessWidget {
@@ -51,6 +55,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   static const List<String> _filters = [
     'All',
     'Liked',
+    'Registered',
     'Morning',
     'Afternoon',
     'Evening',
@@ -173,21 +178,78 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
     final query = _searchController.text.trim().toLowerCase();
     final filter = _filters[_filterIndex];
     final favState = context.watch<FavoritesBloc>().state;
+    final profileState = context.watch<ProfileBloc>().state;
+    final registeredIds = profileState is ProfileLoaded
+        ? profileState.profileModel.registeredEvents.map((e) => e.id).toSet()
+        : const <int>{};
 
-    return source.where((e) {
+    final preFiltered = source.where((e) {
       if (filter == 'Liked' && !favState.isFavorite(e.id)) return false;
+      if (filter == 'Registered' && !registeredIds.contains(e.id)) return false;
       final hour = e.datetime.toLocal().hour;
       if (filter == 'Morning' && hour >= 12) return false;
       if (filter == 'Afternoon' && (hour < 12 || hour >= 17)) return false;
       if (filter == 'Evening' && hour < 17) return false;
-      if (query.isNotEmpty &&
-          !e.name.toLowerCase().contains(query) &&
-          !e.venue.toLowerCase().contains(query)) {
-        return false;
-      }
       return true;
-    }).toList()
-      ..sort((a, b) => a.datetime.compareTo(b.datetime));
+    }).toList();
+
+    if (query.isEmpty) {
+      preFiltered.sort((a, b) => a.datetime.compareTo(b.datetime));
+      return preFiltered;
+    }
+
+    final scored = <(CalendarEventModel, int)>[];
+    for (final e in preFiltered) {
+      final corpus = '${e.name} ${e.venue}'.toLowerCase();
+      if (corpus.contains(query)) {
+        scored.add((e, 100));
+        continue;
+      }
+      final nameScore = partialRatio(query, e.name.toLowerCase());
+      final allScore = tokenSetRatio(query, corpus);
+      final best = nameScore > allScore ? nameScore : allScore;
+      if (best >= 62) scored.add((e, best));
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    return scored.map((p) => p.$1).toList();
+  }
+
+  void _openFirstMatchedSchedule(List<CalendarEventModel> events) {
+    // Production UX: close keyboard while keeping the search text intact!
+    _searchFocusNode.unfocus();
+    if (events.isEmpty) return;
+    final first = events.first;
+    final preview = EventModel(
+      id: first.id,
+      name: first.name,
+      icon: first.icon,
+      eventType: 'Event',
+      category: '',
+      about: '',
+      datetime: first.datetime,
+      venue: first.venue,
+      day: 1,
+      prizeMoney: null,
+      needRegistration: false,
+      isTeam: false,
+      eventHead1: null,
+      eventHead1Id: null,
+      eventHead2: null,
+      eventHead2Id: null,
+    );
+    Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 420),
+        reverseTransitionDuration: const Duration(milliseconds: 420),
+        pageBuilder: (_, animation, __) => EventDetailScreen(
+          eventId: first.id,
+          previewEvent: preview,
+          routeAnimation: animation,
+        ),
+        transitionsBuilder: (_, __, ___, child) => child,
+      ),
+    );
   }
 
   @override
@@ -385,6 +447,11 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                                     controller:
                                                         _searchController,
                                                     focusNode: _searchFocusNode,
+                                                    textInputAction:
+                                                        TextInputAction.search,
+                                                    onSubmitted: (_) =>
+                                                        _openFirstMatchedSchedule(
+                                                            filtered),
                                                     style: ExcelTypography.flex(
                                                       fontSize: fontSize,
                                                       wght: 620,
@@ -496,7 +563,15 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const SizedBox(height: 10),
-                                    _buildFilterChips(),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: ExcelSpacing.pageMargin,
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: ExcelRadius.pill,
+                                        child: _buildFilterChips(),
+                                      ),
+                                    ),
                                   ],
                                 ),
                         ),
@@ -681,14 +756,13 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(
-            horizontal: ExcelSpacing.pageMargin,
-          ),
+          padding: EdgeInsets.zero,
           itemCount: _filters.length,
           separatorBuilder: (_, __) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             final label = _filters[index];
             final isLikedChip = label == 'Liked';
+            final isRegisteredChip = label == 'Registered';
             final isSelected = _filterIndex == index;
             return GestureDetector(
               onTap: () => setState(() => _filterIndex = index),
@@ -715,6 +789,14 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                       if (isLikedChip) ...[
                         Icon(
                           Icons.favorite_rounded,
+                          size: 12,
+                          color: isSelected ? Colors.white : scheme.onSurface,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      if (isRegisteredChip) ...[
+                        Icon(
+                          Icons.check_circle_rounded,
                           size: 12,
                           color: isSelected ? Colors.white : scheme.onSurface,
                         ),

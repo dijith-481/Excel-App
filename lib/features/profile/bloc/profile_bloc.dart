@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:excelapp2025/core/api/routes/api_routes.dart';
 import 'package:excelapp2025/core/api/services/api_service.dart';
@@ -90,7 +91,8 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       await AuthService.login();
       emit(ProfileSignedIn());
     } catch (e) {
-      emit(ProfileError('Login failed. Please try again.'));
+      log('LoginProfileRoutine failed: $e', name: 'ProfileBloc');
+      emit(ProfileError('Login failed: $e'));
     }
   }
 

@@ -28,6 +28,7 @@ dependencies:
   dropdown_search: ^6.0.2
   connectivity_plus: ^6.1.2
   hugeicons: ^4.5.0
+  fuzzywuzzy: ^1.2.0
 
 dev_dependencies:
   flutter_test:
