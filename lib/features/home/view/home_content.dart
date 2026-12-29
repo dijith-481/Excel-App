@@ -1,6 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/theme_cubit.dart';
@@ -14,58 +23,535 @@ import 'package:excelapp2025/features/home/widgets/reach_us_sheet.dart';
 import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
+
+const String _r2ReelsBase =
+    'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/reels';
+const String _r2VideosBase =
+    'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/videos';
 
 class _HighlightClip {
   final String category;
+  final String group; // launch | night | merch | e25
   final String title;
   final String subtitle;
   final String image;
+  final String? videoUrl;
+  final bool is2025;
 
   const _HighlightClip({
     required this.category,
+    required this.group,
     required this.title,
     required this.subtitle,
     required this.image,
+    this.videoUrl,
+    this.is2025 = false,
   });
 }
 
-const List<_HighlightClip> _highlightClips = [
+const List<_HighlightClip> _rawHighlightClips = [
+  // === #1 SUPER-BOOSTED HERO REEL (1798567001794.publer.com.mp4) ===
   _HighlightClip(
-    category: 'Featured  •  Backstage',
-    title: 'Behind the Scenes',
-    subtitle: 'Late-night builds, stage rehearsals, and the crew bringing Excel 2026 to life.',
-    image: 'assets/images/bts.png',
+    category: 'Excel 2026  •  Featured',
+    group: 'night',
+    title: 'Inside Excel',
+    subtitle: 'Featured Excel reel.',
+    image: 'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/posters/reel_dl_17.webp',
+    videoUrl: '$_r2VideosBase/reel_dl_17.mp4',
   ),
+  // === TOP PRIORITY: custom 10s 9:16 MP4 montage reels (streamed from R2) ===
+  // Each uses a bundled local poster underneath for 0ms instant first frame!
   _HighlightClip(
-    category: 'Competition  •  CTF',
-    title: 'CyberQuest',
-    subtitle: 'Fast-paced security battles, flags, and midnight breakthroughs at MEC Kochi.',
-    image: 'assets/images/cyberquest.png',
-  ),
-  _HighlightClip(
-    category: 'Highlight  •  Launch',
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
     title: 'Logo Launch',
-    subtitle: 'Unveiling the Multiverse identity for the 26th edition of Excel.',
-    image: 'assets/images/lol.png',
+    subtitle: 'Excel 2026 Logo Launch montage.',
+    image: 'assets/reels/launch_logo_reveal.webp',
+    videoUrl: '$_r2VideosBase/reel_logo_launch_2026.mp4',
   ),
   _HighlightClip(
-    category: 'Proshow  •  Night',
-    title: 'Blinding Lights',
-    subtitle: 'Electric night concerts, laser rigs, and crowds lighting up the campus.',
-    image: 'assets/images/blindinglights.png',
+    category: 'Excel 2025  •  Throwback',
+    group: 'e25',
+    title: 'Stage Smoke',
+    subtitle: 'High-energy stage performance from Excel.',
+    image: 'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/posters/reel_featured_stage.webp',
+    videoUrl: '$_r2VideosBase/reel_featured_stage.mp4',
+    is2025: true,
   ),
   _HighlightClip(
-    category: 'Flagship  •  Keynote',
-    title: 'Remap 2.0',
-    subtitle: 'Real-time hardware demos, keynote drops, and live stage energy from MEC.',
-    image: 'assets/images/remap.png',
+    category: 'Excel 2026  •  Teaser',
+    group: 'night',
+    title: 'Night Sparks',
+    subtitle: 'Late-night builds & workshop sparks at MEC.',
+    image: 'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/posters/reel_featured_sparks.webp',
+    videoUrl: '$_r2VideosBase/reel_featured_sparks.mp4',
+  ),
+
+  // === Bundled hero images (0ms instant fallback) ===
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Logo Reveal',
+    subtitle:
+        'Unveiling the Multiverse identity for the 26th edition of Excel.',
+    image: 'assets/reels/launch_logo_reveal.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Iris Opening',
+    subtitle: 'The countdown curtain parts as Excel 2026 goes live at MEC.',
+    image: 'assets/reels/launch_logo_iris.webp',
+  ),
+
+  // === Bundled 2025 standout flashback shots (tagged 2025) ===
+  _HighlightClip(
+    category: 'Proshow  •  Stage',
+    group: 'e25',
+    title: 'Street Academics',
+    subtitle: 'Neon lights, roaring crowd, and electric hip-hop energy at MEC.',
+    image: 'assets/reels/e25_proshow_neon.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Moments',
+    group: 'e25',
+    title: 'Into the Smoke',
+    subtitle: 'Monochrome spotlight magic from the main stage musical gala.',
+    image: 'assets/reels/e25_proshow_bw.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Night  •  DJ War',
+    group: 'e25',
+    title: 'Green Light Crowd',
+    subtitle: 'Non-stop drops and packed dance floors lighting up Day 2.',
+    image: 'assets/reels/e25_djwar_crowd.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Showcase  •  Auto Show',
+    group: 'e25',
+    title: 'Classic BMW Lineup',
+    subtitle: 'Vintage icons and roaring engines on the MEC grounds.',
+    image: 'assets/reels/e25_autoshow_bmw.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Competition  •  Robotics',
+    group: 'e25',
+    title: 'RoboSoccer',
+    subtitle: 'Custom bots battling for the final goal on the arena pitch.',
+    image: 'assets/reels/e25_robosoccer.webp',
+    is2025: true,
+  ),
+
+  // === Cloudflare R2 — Excel 2026 Logo Launch (no 2025 tag) ===
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Logo Launch Stage',
+    subtitle: 'Guest moments under the Excel 2026 launch banner.',
+    image: '$_r2ReelsBase/e26_guest_banner.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Performance',
+    group: 'launch',
+    title: 'Launch Formation',
+    subtitle: 'High-energy choreography lighting up the reveal ceremony.',
+    image: '$_r2ReelsBase/e26_dance_1.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Performance',
+    group: 'launch',
+    title: 'Finale Pose',
+    subtitle: 'Closing bow at the Excel 2026 Logo Launch celebration.',
+    image: '$_r2ReelsBase/e26_dance_2.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Guest on the Mic',
+    subtitle: 'Behind the curtain vibes as Excel 2026 kicks off.',
+    image: '$_r2ReelsBase/e26_guest_mic.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Keynote',
+    group: 'launch',
+    title: 'Launch Address',
+    subtitle: 'Setting the tone for the biggest edition of Excel yet.',
+    image: '$_r2ReelsBase/e26_speaker.webp',
+  ),
+
+  // === Cloudflare R2 — Night Vibes (no 2025 tag) ===
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Warm Fairy Lights',
+    subtitle: 'Golden curtains of light and late-night campus melodies.',
+    image: '$_r2ReelsBase/night_fairylights.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Violet Stage',
+    subtitle: 'After-hours vocals framed by purple wash and bokeh.',
+    image: '$_r2ReelsBase/night_violet.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Golden Bokeh',
+    subtitle: 'Warm backlit silhouettes echoing across the amphitheatre.',
+    image: '$_r2ReelsBase/night_golden_bokeh.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Emerald Haze',
+    subtitle: 'Rhythms cutting through green stage fog past midnight.',
+    image: '$_r2ReelsBase/night_emerald.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Blue & Gold',
+    subtitle: 'Quiet cinematic pauses between back-to-back sets.',
+    image: '$_r2ReelsBase/night_cinematic.webp',
+  ),
+
+  // === Cloudflare R2 — Excel 26 Merch (no 2025 tag) ===
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'Official Merch Drop',
+    subtitle: 'Bold back prints and front logos built for the fest.',
+    image: '$_r2ReelsBase/merch_fence.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'Dusk Court Crew',
+    subtitle: 'The crew wearing the 2026 drop on the basketball court.',
+    image: '$_r2ReelsBase/merch_court_crew.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'Golden Hour Duo',
+    subtitle: 'Relaxed fits shot right as the sun dipped over MEC.',
+    image: '$_r2ReelsBase/merch_court_duo.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'Black & White Tees',
+    subtitle: 'Clean dual-tone tees from the Excel 2026 lookbook.',
+    image: '$_r2ReelsBase/merch_duo_wall.webp',
+  ),
+
+  // === Cloudflare R2 — Excel 2025 Flashback (tagged 2025) ===
+  _HighlightClip(
+    category: 'Proshow  •  Stage',
+    group: 'e25',
+    title: 'Opening Smoke',
+    subtitle: 'Two-piece opener tearing up the haze-filled main stage.',
+    image: '$_r2ReelsBase/e25_proshow_duo.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Stage',
+    group: 'e25',
+    title: 'Spotlight Point',
+    subtitle: 'Hands in the air as the chorus echoed across campus.',
+    image: '$_r2ReelsBase/e25_proshow_spotlight.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Vocals',
+    group: 'e25',
+    title: 'Golden Vocals',
+    subtitle: 'Raw energy and warm backlight at the gala finale.',
+    image: '$_r2ReelsBase/e25_proshow_glow.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Crowd',
+    group: 'e25',
+    title: 'Crowd Hype',
+    subtitle: 'Peak energy from the front barricades on Day 3.',
+    image: '$_r2ReelsBase/e25_proshow_hype.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Finale',
+    group: 'e25',
+    title: 'Full Crew Finale',
+    subtitle: 'The entire lineup closing out Excel 2025 in style.',
+    image: '$_r2ReelsBase/e25_proshow_crew.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Competition  •  Robotics',
+    group: 'e25',
+    title: 'Bot Close-Up',
+    subtitle: 'Hand-wired Arduino power built by student teams.',
+    image: '$_r2ReelsBase/e25_robosoccer_close.webp',
+    is2025: true,
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Day 1',
+    group: 'e25',
+    title: 'Masked Sketch',
+    subtitle: 'Creative chaos and surprise rounds kicking off Day 1.',
+    image: '$_r2ReelsBase/e25_day1_activity.webp',
+    is2025: true,
+  ),
+  // === Additional R2 photos so EVERY item from all 3 zip packs is live! ===
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Guest Close-Up',
+    subtitle: 'Moments from the Excel 2026 Logo Launch stage.',
+    image: '$_r2ReelsBase/e26_guest_closeup.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Crowd Hype',
+    subtitle: 'Electric energy during the Excel 2026 reveal.',
+    image: '$_r2ReelsBase/e26_crowd_hype.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Backlit Crowd',
+    subtitle: 'Silhouettes and stage glow at the launch.',
+    image: '$_r2ReelsBase/e26_crowd_silhouette.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Launch',
+    group: 'launch',
+    title: 'Launch Standee',
+    subtitle: 'Stage guests beside the Excel 2026 standee.',
+    image: '$_r2ReelsBase/e26_stage_banner.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Crimson Lights',
+    subtitle: 'Red stage lights and midnight vocals.',
+    image: '$_r2ReelsBase/night_red_vocal.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Night',
+    group: 'night',
+    title: 'Cyan Beams',
+    subtitle: 'Band silhouette framed by cool cyan beams.',
+    image: '$_r2ReelsBase/night_cyan_beams.webp',
+  ),
+  _HighlightClip(
+    category: 'Campus  •  Candid',
+    group: 'night',
+    title: 'Warm Candid',
+    subtitle: 'Genuine laughs backstage at MEC.',
+    image: '$_r2ReelsBase/candid_laugh.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'White Tee Lookbook',
+    subtitle: 'Clean Excel 2026 official white tee.',
+    image: '$_r2ReelsBase/merch_white_tee.webp',
+  ),
+  _HighlightClip(
+    category: 'Excel 2026  •  Merch',
+    group: 'merch',
+    title: 'Duo Close-Up',
+    subtitle: 'Tight lookbook frame from the merch shoot.',
+    image: '$_r2ReelsBase/merch_duo_closeup.webp',
+  ),
+  _HighlightClip(
+    category: 'Proshow  •  Stage',
+    group: 'e25',
+    title: 'Mic Check',
+    subtitle: 'Final soundcheck energy from Excel 2025.',
+    image: '$_r2ReelsBase/e25_proshow_mic.webp',
+    is2025: true,
   ),
 ];
+
+/// Builds a fresh per-session Reels feed:
+/// - First 2 reels are ALWAYS the bundled Excel 2026 Logo Launch hero shots (0ms).
+/// - Remaining reels are shuffled inside category buckets and interleaved
+///   round-robin so no two consecutive reels share the same shoot or year.
+const Set<String> _boostedVideoSuffixes = {
+  '/reel_dl_17.mp4',
+  '/reel_featured_stage.mp4',
+  '/reel_featured_sparks.mp4',
+};
+
+const String _watchedReelsPrefKey = 'excel_watched_reel_urls';
+
+/// Persisted watched-first, cached-first, no-duplicate Reels ranking:
+/// 1. Every video appears **EXACTLY ONCE** per session.
+/// 2. **Cached videos on disk** come first when available (so the card & first
+///    reel start instantly with zero buffering).
+/// 3. Within each tier, **unwatched videos ALWAYS come before watched videos**,
+///    and boosted videos land randomly in the first 8 slots.
+/// 4. When all videos have been watched, the watched set resets cleanly.
+List<_HighlightClip> _buildBoostedVideoShuffle(
+  List<_HighlightClip> videos, {
+  Set<String> watchedUrls = const {},
+  Set<String> cachedUrls = const {},
+}) {
+  final rng = math.Random();
+  List<_HighlightClip> rankPool(List<_HighlightClip> pool) {
+    final normal = <_HighlightClip>[];
+    final boosted = <_HighlightClip>[];
+    for (final v in pool) {
+      final isBoosted = _boostedVideoSuffixes.any(
+        (suffix) => v.videoUrl?.endsWith(suffix) ?? false,
+      );
+      if (isBoosted) {
+        boosted.add(v);
+      } else {
+        normal.add(v);
+      }
+    }
+    normal.shuffle(rng);
+    boosted.shuffle(rng);
+    final out = List<_HighlightClip>.from(normal);
+    for (final b in boosted) {
+      final maxPos = math.min(8, out.length);
+      final pos = maxPos == 0 ? 0 : rng.nextInt(maxPos + 1);
+      out.insert(pos, b);
+    }
+    return out;
+  }
+
+  final cachedUnwatched = <_HighlightClip>[];
+  final uncachedUnwatched = <_HighlightClip>[];
+  final cachedWatched = <_HighlightClip>[];
+  final uncachedWatched = <_HighlightClip>[];
+
+  for (final v in videos) {
+    final url = v.videoUrl;
+    final isWatched = url != null && watchedUrls.contains(url);
+    final isCached = url != null && cachedUrls.contains(url);
+    if (!isWatched) {
+      if (isCached) {
+        cachedUnwatched.add(v);
+      } else {
+        uncachedUnwatched.add(v);
+      }
+    } else {
+      if (isCached) {
+        cachedWatched.add(v);
+      } else {
+        uncachedWatched.add(v);
+      }
+    }
+  }
+
+  if (cachedUnwatched.isEmpty && uncachedUnwatched.isEmpty) {
+    return [
+      ...rankPool(cachedWatched),
+      ...rankPool(uncachedWatched),
+    ];
+  }
+  return [
+    ...rankPool(cachedUnwatched),
+    ...rankPool(uncachedUnwatched),
+    ...rankPool(cachedWatched),
+    ...rankPool(uncachedWatched),
+  ];
+}
+
+List<_HighlightClip> _buildShuffledReelsFeed() {
+  final videos = _rawHighlightClips.where((c) => c.videoUrl != null).toList();
+  return _buildBoostedVideoShuffle(videos);
+}
+
+const String _r2ManifestUrl =
+    'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/manifest.json';
+
+List<_HighlightClip> _highlightClips = _buildShuffledReelsFeed();
+
+/// Renders a local bundled asset (`assets/...`) at 0ms OR a remote R2 WebP
+/// cached permanently on-device via `CachedImage`.
+class _ReelMediaImage extends StatelessWidget {
+  final String source;
+  final double? width;
+  final double? height;
+  final int cacheWidth;
+
+  const _ReelMediaImage({
+    super.key,
+    required this.source,
+    this.width,
+    this.height,
+    this.cacheWidth = 960,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (source.startsWith('http')) {
+      return CachedImage(
+        imageUrl: source,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        borderRadius: BorderRadius.zero,
+      );
+    }
+    return Image.asset(
+      source,
+      fit: BoxFit.cover,
+      width: width,
+      height: height,
+      cacheWidth: cacheWidth,
+      gaplessPlayback: true,
+    );
+  }
+}
+
+/// Subtle frosted pill tag shown on flashback (`2025`) or `logo-launch` reels.
+class _ReelBadgeTag extends StatelessWidget {
+  final String label;
+
+  const _ReelBadgeTag({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.56),
+        borderRadius: ExcelRadius.pill,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.34),
+          width: 0.9,
+        ),
+      ),
+      child: Text(
+        label,
+        style: ExcelTypography.labelSm(color: Colors.white).copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
+}
 
 /// Full, unclipped transparent Excel 2026 emblem extracted from
 /// `excel_2026_lockup.png` (emblem rows 80..365 of 521; text starts at 386).
@@ -152,9 +638,11 @@ class _HomeContentState extends State<HomeContent>
   final PageController _pageController = PageController();
   late final AnimationController _entranceController;
   double _pageOffset = 0.0; // 0.0 = Centered Hero, 1.0 = Card View, 2.0 = Reel 0 fullscreen, 3.0+ = Reels...
+  int _dragAnchorPage = 0;
   double _lastNavScrollPage = 0.0;
   bool _isLoopingHome = false;
   bool _lastNavVisible = true;
+  bool _lastReelsMode = false;
   int _previewIndex = 0;
   Timer? _cycleTimer;
 
@@ -166,12 +654,129 @@ class _HomeContentState extends State<HomeContent>
       duration: const Duration(milliseconds: 2800),
     )..forward();
     _pageController.addListener(_onPageScroll);
+    _prefetchUpcoming(0);
+    unawaited(_fetchRemoteReelsManifest());
     _cycleTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || _pageOffset > 1.1) return;
-      setState(() {
-        _previewIndex = (_previewIndex + 1) % _highlightClips.length;
-      });
+      final next = (_previewIndex + 1) % _highlightClips.length;
+      setState(() => _previewIndex = next);
+      _prefetchUpcoming(next);
     });
+  }
+
+  Future<void> _fetchRemoteReelsManifest() async {
+    try {
+      final res = await http
+          .get(Uri.parse(_r2ManifestUrl))
+          .timeout(const Duration(seconds: 4));
+      if (res.statusCode != 200) return;
+      final decoded = jsonDecode(res.body);
+      final items = (decoded is Map ? decoded['items'] : null) as List?;
+      if (items == null || items.isEmpty) return;
+
+      final seenKeys = <String>{};
+      final remoteVideos = <_HighlightClip>[];
+      final remotePhotos = <_HighlightClip>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final image = raw['image']?.toString().trim() ?? '';
+        if (image.isEmpty) continue;
+        final videoUrl = raw['videoUrl']?.toString().trim();
+        final group = raw['group']?.toString().trim() ?? 'night';
+        final is2025 = raw['is2025'] == true;
+        final key = (videoUrl != null && videoUrl.isNotEmpty)
+            ? 'v:$videoUrl'
+            : 'i:$image';
+        if (!seenKeys.add(key)) continue;
+        final clip = _HighlightClip(
+          category: group == 'launch'
+              ? 'Excel 2026  •  Launch'
+              : (is2025 ? 'Excel 2025' : 'Excel 2026'),
+          group: group,
+          title: '',
+          subtitle: '',
+          image: image,
+          videoUrl: (videoUrl != null && videoUrl.isNotEmpty) ? videoUrl : null,
+          is2025: is2025,
+        );
+        if (clip.videoUrl != null) {
+          remoteVideos.add(clip);
+        } else {
+          remotePhotos.add(clip);
+        }
+      }
+
+      if (remoteVideos.isEmpty && remotePhotos.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final watched = (prefs.getStringList(_watchedReelsPrefKey) ?? const [])
+          .toSet();
+      final cachedUrls = await _ReelVideoPreloader.instance.cachedUrlsFor(
+        remoteVideos.map((v) => v.videoUrl).whereType<String>(),
+      );
+      final merged = _buildBoostedVideoShuffle(
+        remoteVideos,
+        watchedUrls: watched,
+        cachedUrls: cachedUrls,
+      );
+      if (merged.isEmpty) return;
+      if (!mounted) return;
+      setState(() => _highlightClips = merged);
+      _lastPrefetchIndex = -1;
+      _prefetchUpcoming(0);
+    } catch (_) {
+      // Offline / error: seamlessly keep bundled + fallback catalog.
+    }
+  }
+
+  Future<void> _markReelWatched(String url) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_watchedReelsPrefKey) ?? <String>[];
+      if (list.contains(url)) return;
+      final updated = [...list, url];
+      // Once every video has been watched, reset so the next cycle is fresh!
+      final totalVideos =
+          _highlightClips.where((c) => c.videoUrl != null).length;
+      if (totalVideos > 0 && updated.length >= totalVideos) {
+        await prefs.remove(_watchedReelsPrefKey);
+      } else {
+        await prefs.setStringList(_watchedReelsPrefKey, updated);
+      }
+    } catch (_) {}
+  }
+
+  int _lastPrefetchIndex = -1;
+
+  void _prefetchUpcoming(int centerReelIndex) {
+    if (centerReelIndex == _lastPrefetchIndex) return;
+    _lastPrefetchIndex = centerReelIndex;
+    final urls = <String>[];
+    for (var offset = 0; offset < 6; offset++) {
+      final clip =
+          _highlightClips[(centerReelIndex + offset) % _highlightClips.length];
+      if (clip.image.startsWith('http')) {
+        urls.add(clip.image);
+      }
+    }
+    if (urls.isNotEmpty) {
+      unawaited(ImageCacheService().preloadUrls(urls));
+    }
+    // Mark current reel as watched so future sessions prioritize unseen reels!
+    final currentUrl =
+        _highlightClips[centerReelIndex % _highlightClips.length].videoUrl;
+    if (currentUrl != null && currentUrl.isNotEmpty) {
+      unawaited(_markReelWatched(currentUrl));
+    }
+    // Pre-initialize only current + next 1 VideoPlayerController so Android
+    // keeps decoding smooth without overloading memory/bandwidth.
+    for (var offset = 0; offset < 2; offset++) {
+      final clip =
+          _highlightClips[(centerReelIndex + offset) % _highlightClips.length];
+      final url = clip.videoUrl;
+      if (url != null) {
+        unawaited(_ReelVideoPreloader.instance.preload(url));
+      }
+    }
   }
 
   void _onPageScroll() {
@@ -203,11 +808,32 @@ class _HomeContentState extends State<HomeContent>
       context.read<IndexCubit>().setNavBarVisible(shouldShowNav);
     }
 
-    // Switch 4-tab nav dock to monochrome while inside the dark Reels player.
-    context.read<IndexCubit>().setReelsMode(page >= 1.25);
+    // Switch 4-tab nav dock to monochrome ONLY when crossing the threshold
+    // (avoids emitting a global Cubit update on every single scroll pixel!).
+    final inReels = page >= 1.25;
+    if (inReels != _lastReelsMode) {
+      _lastReelsMode = inReels;
+      context.read<IndexCubit>().setReelsMode(inReels);
+    }
+
+    // Enforce single active audio owner across ALL reels (zero overlap!).
+    if (page >= 1.65 && _highlightClips.isNotEmpty) {
+      final reelOffset = (page.round() - 2).clamp(0, 100000);
+      final activeClip =
+          _highlightClips[(_previewIndex + reelOffset) % _highlightClips.length];
+      _ReelVideoPreloader.instance.setActiveUrl(activeClip.videoUrl);
+    } else {
+      _ReelVideoPreloader.instance.setActiveUrl(null);
+    }
   }
 
   bool _onReelScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollStartNotification) {
+      final vp = notification.metrics.viewportDimension;
+      if (vp > 0) {
+        _dragAnchorPage = (notification.metrics.pixels / vp).round();
+      }
+    }
     // Looping past the last Reel smoothly returns straight to the Home screen (page 0).
     if (!_isLoopingHome &&
         notification is ScrollUpdateNotification &&
@@ -309,9 +935,6 @@ class _HomeContentState extends State<HomeContent>
         ? lerpDouble(cardRestTop, cardTopAtTopRest, moveUp)!
         : lerpDouble(cardTopAtTopRest, 0.0, dock)!;
 
-    // Active reel index for the right-edge indicator dots (0..N-1)
-    final reelIndex = (_pageOffset.round() - 2).clamp(0, _highlightClips.length - 1);
-
     return BlocListener<IndexCubit, IndexState>(
       listenWhen: (prev, curr) => prev.homeResetTick != curr.homeResetTick,
       listener: (context, _) {
@@ -337,81 +960,132 @@ class _HomeContentState extends State<HomeContent>
               child: PageView.builder(
                 controller: _pageController,
                 scrollDirection: Axis.vertical,
-                // Crisp 3-stop snapping: Centered Hero (0) -> Card View (1) -> Reels (2+).
-                pageSnapping: true,
-                physics: const ClampingScrollPhysics(),
-                itemCount: _highlightClips.length + 2,
+                allowImplicitScrolling: false,
+                // CRITICAL: `pageSnapping: false` prevents Flutter's `PageView` from
+                // wrapping our physics inside the default `_kPagePhysics` (365 px/s)!
+                pageSnapping: false,
+                physics: _SnappyPagePhysics(
+                  getAnchorPage: () => _dragAnchorPage,
+                  parent: const ClampingScrollPhysics(),
+                ),
+                onPageChanged: (index) {
+                  if (index >= 2) {
+                    final currentReel =
+                        ((index - 2) + _previewIndex) % _highlightClips.length;
+                    _prefetchUpcoming(currentReel);
+                  }
+                },
+                // Infinite Reels scrolling: wraps seamlessly across all 38 items forever!
+                itemCount: null,
                 itemBuilder: (context, index) {
-                  if (index < 2) {
-                    // Transparent ColoredBox hits TRUE across 100% of Home so vertical
-                    // swipes anywhere (including on top of the Reel card) always scroll!
+                  // Pages 0, 1, and 2 are all driven by the ONE unified Reel 0 widget
+                  // below (peek -> expanded card -> fullscreen video -> scrolls out top),
+                  // so pages 3+ are Reels 1, 2, 3... with ZERO handoff or double layer!
+                  if (index < 3) {
                     return const ColoredBox(color: Colors.transparent);
                   }
                   final clipOffset = index - 2;
                   final clip = _highlightClips[
                       (_previewIndex + clipOffset) % _highlightClips.length];
-                  // Keep Reel 0 hidden until the morphing card fills the screen
-                  // so two copies NEVER slide behind each other. Matched cacheWidth: 960
-                  // + gaplessPlayback ensure a zero-blink handoff on the exact same texture!
-                  if (clipOffset == 0 && dock < 0.999) {
-                    return const SizedBox.expand();
-                  }
                   return _FullscreenReelSlide(
                     clip: clip,
                     bottomPadding: bottomPad,
+                    showSwipeCueAfter5s: clipOffset < 3,
                   );
                 },
               ),
             ),
 
-            // The SINGLE continuous Story / Reel card (Positioned is a direct child of Stack!)
-            // Painted BELOW `_HomeHeroOverlay` so the logo + EXCEL 2026 header transition
-            // is NEVER covered by the expanding Reel card!
-            if (_pageOffset < 2.0)
+            // THE SINGLE UNIFIED REEL 0 WIDGET (zero handoff, zero duplicate layer!):
+            // - Page 0: rounded peeking card at bottom (silent poster + Play badge)
+            // - Page 1: expands cleanly into full framed card (same widget!)
+            // - Page 2: fills 100% fullscreen & plays live video + audio!
+            // - Page 2 -> 3: scrolls smoothly off the top in exact lockstep with Reel 1!
+            if (_pageOffset < 3.0)
               AnimatedBuilder(
                 animation: _entranceController,
                 builder: (context, child) {
                   final cardIn = Curves.easeOutCubic.transform(
                     ((_entranceController.value - 0.56) / 0.44).clamp(0.0, 1.0),
                   );
+                  final scrollPast =
+                      _pageOffset > 2.0 ? -(_pageOffset - 2.0) * screenH : 0.0;
+                  final radius = lerpDouble(ExcelRadius.xl, 0.0, dock)!;
                   return Positioned(
-                    left: lerpDouble(
-                      ExcelSpacing.pageMargin,
-                      0.0,
-                      dock,
-                    )!,
-                    right: lerpDouble(
-                      ExcelSpacing.pageMargin,
-                      0.0,
-                      dock,
-                    )!,
-                    top: cardTop + (1.0 - cardIn) * 48.0,
-                    bottom: lerpDouble(
-                      bottomPad + 98.0,
-                      0.0,
-                      dock,
-                    )!,
-                    child: cardIn >= 0.999
-                        ? child!
-                        : Opacity(opacity: cardIn, child: child),
+                    left: lerpDouble(ExcelSpacing.pageMargin, 0.0, dock)!,
+                    right: lerpDouble(ExcelSpacing.pageMargin, 0.0, dock)!,
+                    top: cardTop + (1.0 - cardIn) * 48.0 + scrollPast,
+                    bottom: lerpDouble(bottomPad + 98.0, 0.0, dock)! - scrollPast,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(radius),
+                      child: cardIn >= 0.999
+                          ? child!
+                          : Opacity(opacity: cardIn, child: child),
+                    ),
                   );
                 },
-                child: _MorphingHomeReelCardBody(
-                  clip: _highlightClips[_previewIndex],
-                  t: dock,
-                  cardFull: moveUp,
-                  topPad: topPad,
-                  bottomPad: bottomPad,
-                  screenW: screenW,
-                  screenH: screenH,
-                  shadowColor: surfaces.ambientShadow,
-                  onTap: () {
-                    _pageController.animateToPage(
-                      2,
-                      duration: const Duration(milliseconds: 520),
-                      curve: ExcelMotion.easeOut,
-                    );
-                  },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    IgnorePointer(
+                      ignoring: _pageOffset < 1.55,
+                      child: _FullscreenReelSlide(
+                        key: const ValueKey('unified-reel-0'),
+                        clip: _highlightClips[_previewIndex],
+                        bottomPadding: bottomPad,
+                        showSwipeCueAfter5s: _pageOffset >= 1.85,
+                        isPlaying: _pageOffset >= 1.65,
+                        showChrome: _pageOffset >= 1.45,
+                        externalScrollController: _pageController,
+                      ),
+                    ),
+                    // Subtle Play badge ONLY in peeking / card states; tap opens fullscreen.
+                    if (_pageOffset < 1.55)
+                      Positioned(
+                        right: ExcelSpacing.md + 4,
+                        bottom: ExcelSpacing.md + 4,
+                        child: Opacity(
+                          opacity: (1.0 - (dock / 0.55)).clamp(0.0, 1.0),
+                          child: GestureDetector(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              _pageController.animateToPage(
+                                2,
+                                duration: const Duration(milliseconds: 360),
+                                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: ExcelRadius.pill,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.play_arrow_rounded,
+                                    color: Color(0xFF1C1B22),
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Play',
+                                    style: ExcelTypography.labelMd(
+                                      color: const Color(0xFF1C1B22),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
 
@@ -458,37 +1132,6 @@ class _HomeContentState extends State<HomeContent>
                 },
               ),
             ),
-
-            // Right-edge Reel indicator dots (fade in smoothly once inside Reels)
-            if (_pageOffset > 1.65)
-              Positioned(
-                right: ExcelSpacing.md,
-                top: 0,
-                bottom: 0,
-                child: Opacity(
-                  opacity: ((_pageOffset - 1.65) / 0.35).clamp(0.0, 1.0),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(_highlightClips.length, (i) {
-                        final active = i == reelIndex;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          width: 4,
-                          height: active ? 20 : 6,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(
-                              alpha: active ? 0.95 : 0.35,
-                            ),
-                            borderRadius: ExcelRadius.pill,
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-              ),
 
             // Instagram-story-style Upcoming Events row at the top of the centered-logo
             // Home view, fading out & drifting up as you scroll up!
@@ -606,14 +1249,12 @@ class _MorphingHomeReelCardBody extends StatelessWidget {
                 children: [
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 550),
-                    child: Image.asset(
-                      clip.image,
+                    child: _ReelMediaImage(
                       key: ValueKey(clip.image),
-                      fit: BoxFit.cover,
+                      source: clip.image,
                       width: screenW,
                       height: screenH,
                       cacheWidth: 960,
-                      gaplessPlayback: true,
                     ),
                   ),
                   const DecoratedBox(
@@ -667,51 +1308,19 @@ class _MorphingHomeReelCardBody extends StatelessWidget {
                                 ).copyWith(fontSize: 11),
                               ),
                             ),
-                            if (cardFull > 0.35) ...[
+                            if (cardFull > 0.35 && !clip.is2025) ...[
                               const SizedBox(height: 10),
                               Opacity(
                                 opacity: ((cardFull - 0.35) / 0.50).clamp(0.0, 1.0),
                                 child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 350),
+                                  duration: const Duration(milliseconds: 280),
                                   child: Align(
-                                    key: ValueKey(clip.title),
+                                    key: ValueKey('badge-${clip.image}'),
                                     alignment: Alignment.centerLeft,
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          clip.title,
-                                          style: ExcelTypography.headlineMd(
-                                            color: Colors.white,
-                                          ).copyWith(
-                                            shadows: const [
-                                              Shadow(
-                                                color: Color(0x99000000),
-                                                blurRadius: 10,
-                                                offset: Offset(0, 2),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          clip.subtitle,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ExcelTypography.bodySm(
-                                            color: Colors.white.withValues(alpha: 0.94),
-                                          ).copyWith(
-                                            shadows: const [
-                                              Shadow(
-                                                color: Color(0x99000000),
-                                                blurRadius: 8,
-                                                offset: Offset(0, 1),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
+                                    child: _ReelBadgeTag(
+                                      label: clip.group == 'launch'
+                                          ? 'logo-launch'
+                                          : '2026',
                                     ),
                                   ),
                                 ),
@@ -734,43 +1343,16 @@ class _MorphingHomeReelCardBody extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    clip.title,
-                                    style: ExcelTypography.headlineMd(
-                                      color: Colors.white,
-                                    ).copyWith(
-                                      shadows: const [
-                                        Shadow(
-                                          color: Color(0xAA000000),
-                                          blurRadius: 10,
-                                          offset: Offset(0, 2),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    clip.subtitle,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ExcelTypography.bodySm(
-                                      color: Colors.white.withValues(alpha: 0.90),
-                                    ).copyWith(
-                                      shadows: const [
-                                        Shadow(
-                                          color: Color(0xAA000000),
-                                          blurRadius: 8,
-                                          offset: Offset(0, 1),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              child: !clip.is2025
+                                  ? Align(
+                                      alignment: Alignment.bottomLeft,
+                                      child: _ReelBadgeTag(
+                                        label: clip.group == 'launch'
+                                            ? 'logo-launch'
+                                            : '2026',
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
                             ),
                             const SizedBox(width: ExcelSpacing.md),
                             Container(
@@ -1086,35 +1668,48 @@ class _HomeHeroOverlay extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _MiniFrostedIconButton(
-                  icon: Theme.of(context).brightness == Brightness.dark
-                      ? HugeIcons.strokeRoundedSun03
-                      : HugeIcons.strokeRoundedMoon02,
-                  surfaceColor: actionSurface,
-                  borderColor: actionBorder,
-                  iconColor: actionIconColor,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    context.read<ThemeCubit>().toggle();
-                  },
-                ),
-                const SizedBox(width: 8),
-                _MiniFrostedIconButton(
-                  icon: HugeIcons.strokeRoundedLocation01,
-                  surfaceColor: actionSurface,
-                  borderColor: actionBorder,
-                  iconColor: actionIconColor,
-                  onTap: onReachUs,
-                ),
-                const SizedBox(width: 8),
-                _MiniFrostedIconButton(
-                  icon: HugeIcons.strokeRoundedCall,
-                  surfaceColor: actionSurface,
-                  borderColor: actionBorder,
-                  iconColor: actionIconColor,
-                  onTap: onContact,
-                ),
-                const SizedBox(width: 8),
+                if (dock < 0.55)
+                  IgnorePointer(
+                    ignoring: dock > 0.30,
+                    child: Opacity(
+                      opacity: (1.0 - dock / 0.45).clamp(0.0, 1.0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _MiniFrostedIconButton(
+                            icon:
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? HugeIcons.strokeRoundedSun03
+                                    : HugeIcons.strokeRoundedMoon02,
+                            surfaceColor: actionSurface,
+                            borderColor: actionBorder,
+                            iconColor: actionIconColor,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              context.read<ThemeCubit>().toggle();
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _MiniFrostedIconButton(
+                            icon: HugeIcons.strokeRoundedLocation01,
+                            surfaceColor: actionSurface,
+                            borderColor: actionBorder,
+                            iconColor: actionIconColor,
+                            onTap: onReachUs,
+                          ),
+                          const SizedBox(width: 8),
+                          _MiniFrostedIconButton(
+                            icon: HugeIcons.strokeRoundedCall,
+                            surfaceColor: actionSurface,
+                            borderColor: actionBorder,
+                            iconColor: actionIconColor,
+                            onTap: onContact,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ),
+                    ),
+                  ),
                 _MiniFrostedIconButton(
                   icon: HugeIcons.strokeRoundedNotification03,
                   surfaceColor: actionSurface,
@@ -1131,7 +1726,14 @@ class _HomeHeroOverlay extends StatelessWidget {
         Positioned(
           left: logoLeft,
           top: logoTop + (1.0 - logoIn) * 18.0,
-          child: IgnorePointer(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: dock > 0.25
+                ? () {
+                    HapticFeedback.lightImpact();
+                    context.read<IndexCubit>().requestHomeReset();
+                  }
+                : null,
             child: Transform.scale(
               scale: 0.90 + 0.10 * logoIn,
               child: Builder(
@@ -1288,10 +1890,19 @@ class _HomeHeroOverlay extends StatelessWidget {
 class _FullscreenReelSlide extends StatefulWidget {
   final _HighlightClip clip;
   final double bottomPadding;
+  final bool showSwipeCueAfter5s;
+  final bool isPlaying;
+  final bool showChrome;
+  final PageController? externalScrollController;
 
   const _FullscreenReelSlide({
+    super.key,
     required this.clip,
     required this.bottomPadding,
+    this.showSwipeCueAfter5s = false,
+    this.isPlaying = true,
+    this.showChrome = true,
+    this.externalScrollController,
   });
 
   @override
@@ -1301,9 +1912,16 @@ class _FullscreenReelSlide extends StatefulWidget {
 class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
     with TickerProviderStateMixin {
   bool _isLiked = false;
+  bool _isPaused = false;
+  bool _showPauseFlash = false;
+  Timer? _pauseFlashTimer;
+  bool _showSwipeCue = false;
+  Timer? _swipeCueTimer;
+  Drag? _externalDrag;
   Offset? _burstPosition;
   late final AnimationController _heartBurstController;
   late final AnimationController _kenBurnsController;
+  late final AnimationController _cueBobController;
 
   @override
   void initState() {
@@ -1320,13 +1938,49 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
       vsync: this,
       duration: const Duration(seconds: 9),
     )..repeat(reverse: true);
+    _cueBobController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+    if (widget.showSwipeCueAfter5s) {
+      _swipeCueTimer = Timer(const Duration(seconds: 5), () async {
+        if (!mounted) return;
+        final prefs = await SharedPreferences.getInstance();
+        const key = 'excel_reels_swipe_cue_count';
+        final count = prefs.getInt(key) ?? 0;
+        if (count >= 2 || !mounted) return;
+        await prefs.setInt(key, count + 1);
+        if (!mounted) return;
+        setState(() => _showSwipeCue = true);
+        _cueBobController.repeat(reverse: true);
+      });
+    }
   }
 
   @override
   void dispose() {
+    _externalDrag?.cancel();
+    _pauseFlashTimer?.cancel();
+    _swipeCueTimer?.cancel();
+    _cueBobController.dispose();
     _kenBurnsController.dispose();
     _heartBurstController.dispose();
     super.dispose();
+  }
+
+  void _togglePause() {
+    if (widget.clip.videoUrl == null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isPaused = !_isPaused;
+      _showPauseFlash = true;
+    });
+    _pauseFlashTimer?.cancel();
+    if (!_isPaused) {
+      _pauseFlashTimer = Timer(const Duration(milliseconds: 520), () {
+        if (mounted) setState(() => _showPauseFlash = false);
+      });
+    }
   }
 
   void _onDoubleTapDown(TapDownDetails details) {
@@ -1340,87 +1994,261 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
+    final effectivePaused = _isPaused || !widget.isPlaying;
     return RepaintBoundary(
       child: GestureDetector(
-      onDoubleTapDown: _onDoubleTapDown,
-      onDoubleTap: () {},
+      behavior: widget.showChrome
+          ? HitTestBehavior.opaque
+          : HitTestBehavior.translucent,
+      onTap: widget.showChrome ? _togglePause : null,
+      onDoubleTapDown: widget.showChrome ? _onDoubleTapDown : null,
+      onDoubleTap: widget.showChrome ? () {} : null,
+      onVerticalDragStart: widget.externalScrollController == null
+          ? null
+          : (details) {
+              final ctrl = widget.externalScrollController;
+              if (ctrl == null || !ctrl.hasClients) return;
+              _externalDrag = ctrl.position.drag(details, () {
+                _externalDrag = null;
+              });
+            },
+      onVerticalDragUpdate: widget.externalScrollController == null
+          ? null
+          : (details) => _externalDrag?.update(details),
+      onVerticalDragEnd: widget.externalScrollController == null
+          ? null
+          : (details) => _externalDrag?.end(details),
+      onVerticalDragCancel: widget.externalScrollController == null
+          ? null
+          : () => _externalDrag?.cancel(),
       child: ColoredBox(
         color: const Color(0xFF0E0D14),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Subtle continuous Ken Burns drift/zoom isolated in RepaintBoundary
-            // so scaling the photo never repaints the scrim, dots, or caption.
-            RepaintBoundary(
+            // Video reels play directly with instant bundled poster underneath;
+            // photo reels get unique per-reel cinematic camera motion presets!
+            if (widget.clip.videoUrl != null)
+              _ReelVideoLayer(
+                key: ValueKey(widget.clip.videoUrl!),
+                videoUrl: widget.clip.videoUrl!,
+                posterSource: widget.clip.image,
+                isPaused: effectivePaused,
+              )
+            else
+              RepaintBoundary(
               child: AnimatedBuilder(
                 animation: _kenBurnsController,
                 builder: (context, child) {
-                  final t = Curves.easeInOutSine.transform(_kenBurnsController.value);
-                  final scale = 1.0 + 0.075 * t;
-                  final dx = -8.0 + 16.0 * t;
-                  final dy = 6.0 - 12.0 * t;
+                  final t = Curves.easeInOutSine
+                      .transform(_kenBurnsController.value);
+                  final preset = widget.clip.image.hashCode.abs() % 6;
+                  final double scale;
+                  final double dx;
+                  final double dy;
+                  final double angle;
+                  switch (preset) {
+                    case 0: // Slow dramatic push-in
+                      scale = 1.02 + 0.13 * t;
+                      dx = 0;
+                      dy = 10.0 - 20.0 * t;
+                      angle = 0;
+                      break;
+                    case 1: // Pull-back reveal
+                      scale = 1.16 - 0.12 * t;
+                      dx = 6.0 - 12.0 * t;
+                      dy = -6.0 + 12.0 * t;
+                      angle = 0;
+                      break;
+                    case 2: // Diagonal drift left
+                      scale = 1.12 + 0.05 * t;
+                      dx = 22.0 - 44.0 * t;
+                      dy = -10.0 + 20.0 * t;
+                      angle = 0;
+                      break;
+                    case 3: // Diagonal drift right
+                      scale = 1.12 + 0.05 * t;
+                      dx = -22.0 + 44.0 * t;
+                      dy = 10.0 - 20.0 * t;
+                      angle = 0;
+                      break;
+                    case 4: // Subtle tilt & zoom
+                      scale = 1.08 + 0.09 * t;
+                      dx = 0;
+                      dy = 0;
+                      angle = -0.022 + 0.044 * t;
+                      break;
+                    default: // Crane vertical tilt-pan
+                      scale = 1.16;
+                      dx = 0;
+                      dy = 26.0 - 52.0 * t;
+                      angle = 0;
+                  }
                   return Transform.translate(
                     offset: Offset(dx, dy),
-                    child: Transform.scale(scale: scale, child: child),
+                    child: Transform.rotate(
+                      angle: angle,
+                      child: Transform.scale(scale: scale, child: child),
+                    ),
                   );
                 },
-                child: Image.asset(
-                  widget.clip.image,
-                  fit: BoxFit.cover,
+                child: _ReelMediaImage(
+                  source: widget.clip.image,
                   cacheWidth: 960,
-                  gaplessPlayback: true,
                 ),
               ),
             ),
             // Smooth multi-band progressive blur on TOP (behind sticky white header)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: MediaQuery.paddingOf(context).top + 116,
-              child: const _ProgressiveBlurEdge(fromTop: true),
-            ),
-            // Smooth multi-band progressive blur on BOTTOM (behind title, desc & like)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: screenH * 0.38,
-              child: const _ProgressiveBlurEdge(fromTop: false),
-            ),
+            if (widget.showChrome)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: MediaQuery.paddingOf(context).top + 116,
+                child: const _ProgressiveBlurEdge(fromTop: true),
+              ),
+            // Smooth multi-band progressive blur on BOTTOM (behind @excel_mec & like)
+            if (widget.showChrome)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: screenH * 0.38,
+                child: const _ProgressiveBlurEdge(fromTop: false),
+              ),
 
-          // Double-tap heart burst animation
-          if (_burstPosition != null)
-            Positioned(
-              left: _burstPosition!.dx - 48,
-              top: _burstPosition!.dy - 48,
+          // Center subtle pause/play indicator flash on tap
+          if (_showPauseFlash && widget.clip.videoUrl != null)
+            Positioned.fill(
               child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _heartBurstController,
-                  builder: (context, child) {
-                    final v = _heartBurstController.value;
-                    final scale = v < 0.35
-                        ? Curves.easeOut.transform(v / 0.35) * 1.15
-                        : 1.15 - ((v - 0.35) / 0.65) * 0.2;
-                    final opacity = v < 0.55 ? 1.0 : (1.0 - (v - 0.55) / 0.45);
-                    return Opacity(
-                      opacity: opacity.clamp(0.0, 1.0),
-                      child: Transform.scale(scale: scale, child: child),
-                    );
-                  },
-                  child: const Icon(
-                    Icons.favorite_rounded,
-                    size: 96,
-                    color: Colors.white,
+                child: Center(
+                  child: AnimatedScale(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutBack,
+                    scale: _isPaused ? 1.0 : 0.85,
+                    child: Icon(
+                      _isPaused
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 64,
+                      shadows: const [
+                        Shadow(
+                          color: Color(0x88000000),
+                          blurRadius: 18,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
 
-          // Bottom caption (title + description) and right-side like button
-          // share ONE Row with CrossAxisAlignment.end so their bottoms always align,
-          // and glide up cleanly above the floating nav dock whenever it appears!
-          AnimatedPositioned(
+          // Center double-tap heart burst animation
+          if (_burstPosition != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _heartBurstController,
+                    builder: (context, _) {
+                      final v = _heartBurstController.value;
+                      if (v <= 0.001 || v >= 0.999) {
+                        return const SizedBox.shrink();
+                      }
+                      final scale = v < 0.25
+                          ? Curves.easeOutBack.transform(v / 0.25) * 1.15
+                          : (v < 0.65
+                              ? 1.15 - ((v - 0.25) / 0.40) * 0.12
+                              : 1.03 + ((v - 0.65) / 0.35) * 0.22);
+                      final opacity = v < 0.65
+                          ? 1.0
+                          : (1.0 - (v - 0.65) / 0.35).clamp(0.0, 1.0);
+
+                      return Opacity(
+                        opacity: opacity,
+                        child: Transform.scale(
+                          scale: scale,
+                          child: const Icon(
+                            Icons.favorite_rounded,
+                            size: 98,
+                            color: Color(0xFFFF4D82),
+                            shadows: [
+                              Shadow(
+                                color: Color(0x66000000),
+                                blurRadius: 18,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+
+          // Bottom-center gentle "Swipe down" cue after lingering >5s on first few reels
+          if (_showSwipeCue)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: widget.bottomPadding + 168,
+              child: IgnorePointer(
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _cueBobController,
+                    builder: (context, child) {
+                      final dy = math.sin(_cueBobController.value * math.pi) * 6;
+                      return Transform.translate(
+                        offset: Offset(0, dy),
+                        child: child,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.56),
+                        borderRadius: ExcelRadius.pill,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.28),
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Swipe down for more',
+                            style: ExcelTypography.labelSm(color: Colors.white)
+                                .copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowDown01,
+                            color: Colors.white,
+                            size: 16,
+                            strokeWidth: 2.4,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Instagram Reels-style bottom bar: Excel page icon + @excel_mec + tag pill
+          if (widget.showChrome)
+            AnimatedPositioned(
             duration: const Duration(milliseconds: 280),
             curve: ExcelMotion.easeOut,
             left: ExcelSpacing.lg,
@@ -1432,46 +2260,98 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
                     ? 102.0
                     : ExcelSpacing.xl + 12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.clip.title,
-                        style: ExcelTypography.headlineMd(color: Colors.white).copyWith(
-                          shadows: const [
-                            Shadow(
-                              color: Color(0xAA000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 2),
+                  child: GestureDetector(
+                    onTap: () => launchUrl(
+                      Uri.parse('https://www.instagram.com/excel_mec/'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.black.withValues(alpha: 0.62),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.36),
+                              width: 1.0,
                             ),
-                          ],
+                          ),
+                          child: const Center(
+                            child: _Excel2026Mark(size: 20),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.clip.subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: ExcelTypography.bodySm(
-                          color: Colors.white.withValues(alpha: 0.90),
-                        ).copyWith(
-                          shadows: const [
-                            Shadow(
-                              color: Color(0xAA000000),
-                              blurRadius: 8,
-                              offset: Offset(0, 1),
-                            ),
-                          ],
+                        const SizedBox(width: 9),
+                        Text(
+                          '@excel_mec',
+                          style: ExcelTypography.flex(
+                            fontSize: 15,
+                            wght: 820,
+                            wdth: 106,
+                            rond: 90,
+                            color: Colors.white,
+                          ).copyWith(
+                            shadows: const [
+                              Shadow(
+                                color: Color(0xAA000000),
+                                blurRadius: 8,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        if (!widget.clip.is2025) ...[
+                          const SizedBox(width: 8),
+                          _ReelBadgeTag(
+                            label: widget.clip.group == 'launch'
+                                ? 'logo-launch'
+                                : '2026',
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: ExcelSpacing.md),
+                if (widget.clip.videoUrl != null) ...[
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _reelsMuted,
+                    builder: (context, muted, _) => GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _reelsMuted.value = !muted;
+                      },
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.62),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.24),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Center(
+                          child: Icon(
+                            muted
+                                ? Icons.volume_off_rounded
+                                : Icons.volume_up_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 GestureDetector(
                   onTap: () => setState(() => _isLiked = !_isLiked),
                   child: Container(
@@ -1509,6 +2389,442 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
       ),
       ),
     );
+  }
+}
+
+/// Lightweight autoplaying, looping video layer for R2 MP4 montage reels.
+/// Shows the instant bundled poster underneath and crossfades smoothly
+/// once the first hardware-decoded frame is ready (zero black flash).
+class _ReelVideoLayer extends StatefulWidget {
+  final String videoUrl;
+  final String posterSource;
+  final bool isPaused;
+
+  const _ReelVideoLayer({
+    super.key,
+    required this.videoUrl,
+    required this.posterSource,
+    this.isPaused = false,
+  });
+
+  @override
+  State<_ReelVideoLayer> createState() => _ReelVideoLayerState();
+}
+
+/// Shared mute state across all video reels (Instagram Reels behavior):
+/// starts WITH audio on; muting one reel keeps audio off as you swipe!
+final ValueNotifier<bool> _reelsMuted = ValueNotifier<bool>(false);
+
+/// Tiny LRU preloader & local MP4 disk cache:
+/// - Downloads upcoming video MP4s silently into temp storage (`reel_video_cache`,
+///   capped cleanly at 100 MB) so playback starts instantly from local disk!
+/// - Keeps current + next 2 `VideoPlayerController`s initialized & ready on frame 0.
+class _ReelVideoPreloader {
+  _ReelVideoPreloader._();
+  static final _ReelVideoPreloader instance = _ReelVideoPreloader._();
+
+  static const int _maxCached = 2;
+  static const int _maxDiskBytes = 100 * 1024 * 1024; // 100 MB cap
+  final Map<String, VideoPlayerController> _controllers = {};
+  final Map<String, Future<void>> _initializing = {};
+  final Set<String> _downloading = {};
+  final Set<String> _activeUrls = {};
+  final ValueNotifier<String?> activeUrl = ValueNotifier<String?>(null);
+
+  String? get activeVideoUrl => activeUrl.value;
+
+  /// Enforces a strict single-owner audio rule: immediately mutes & pauses
+  /// every other controller so two reels can NEVER overlap audio.
+  void setActiveUrl(String? url) {
+    if (activeUrl.value == url) return;
+    activeUrl.value = url;
+    for (final entry in _controllers.entries) {
+      if (entry.key != url) {
+        try {
+          entry.value.setVolume(0.0);
+          entry.value.pause();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<Set<String>> cachedUrlsFor(Iterable<String> urls) async {
+    final cached = <String>{};
+    try {
+      final temp = await getTemporaryDirectory();
+      final dir = Directory('${temp.path}/reel_video_cache');
+      if (!await dir.exists()) return cached;
+      for (final url in urls) {
+        final key = md5.convert(utf8.encode(url)).toString();
+        final file = File('${dir.path}/$key.mp4');
+        if (await file.exists() && await file.length() > 1024) {
+          cached.add(url);
+        }
+      }
+    } catch (_) {}
+    return cached;
+  }
+
+  VideoPlayerController? acquire(String url) {
+    _activeUrls.add(url);
+    return _controllers[url];
+  }
+
+  void release(String url) {
+    _activeUrls.remove(url);
+    final ctrl = _controllers[url];
+    if (ctrl != null && activeUrl.value != url) {
+      try {
+        ctrl.setVolume(0.0);
+        ctrl.pause();
+      } catch (_) {}
+    }
+    _evictIfNeeded();
+  }
+
+  Future<File?> _cachedFileFor(String url) async {
+    final temp = await getTemporaryDirectory();
+    final dir = Directory('${temp.path}/reel_video_cache');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final key = md5.convert(utf8.encode(url)).toString();
+    return File('${dir.path}/$key.mp4');
+  }
+
+  Future<void> _downloadToDisk(String url) async {
+    if (_downloading.contains(url)) return;
+    final file = await _cachedFileFor(url);
+    if (file == null || (await file.exists() && await file.length() > 1024)) {
+      return;
+    }
+    _downloading.add(url);
+    try {
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        final tmp = File('${file.path}.part');
+        await tmp.writeAsBytes(res.bodyBytes, flush: true);
+        if (await tmp.exists()) {
+          await tmp.rename(file.path);
+        }
+        unawaited(_trimDiskCache());
+      }
+    } catch (_) {
+      // Non-fatal: falls back to network streaming.
+    } finally {
+      _downloading.remove(url);
+    }
+  }
+
+  Future<void> _trimDiskCache() async {
+    try {
+      final temp = await getTemporaryDirectory();
+      final dir = Directory('${temp.path}/reel_video_cache');
+      if (!await dir.exists()) return;
+      final files = <File>[];
+      int total = 0;
+      await for (final entity in dir.list()) {
+        if (entity is File && entity.path.endsWith('.mp4')) {
+          files.add(entity);
+          total += await entity.length();
+        }
+      }
+      if (total <= _maxDiskBytes) return;
+      files.sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
+      for (final f in files) {
+        if (total <= _maxDiskBytes) break;
+        final len = await f.length();
+        await f.delete();
+        total -= len;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> preload(String url) {
+    if (_controllers.containsKey(url)) return Future.value();
+    final existing = _initializing[url];
+    if (existing != null) return existing;
+    final future = _doPreload(url);
+    _initializing[url] = future;
+    return future;
+  }
+
+  Future<void> _doPreload(String url) async {
+    VideoPlayerController? ctrl;
+    try {
+      final file = await _cachedFileFor(url);
+      final hasLocal =
+          file != null && await file.exists() && await file.length() > 1024;
+      if (hasLocal) {
+        try {
+          final localCtrl = VideoPlayerController.file(
+            file,
+            videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+          );
+          await localCtrl.initialize();
+          ctrl = localCtrl;
+        } catch (e) {
+          debugPrint('[Reels] cached file failed for $url ($e), falling back');
+          try {
+            await file.delete();
+          } catch (_) {}
+        }
+      }
+      if (ctrl == null) {
+        unawaited(_downloadToDisk(url));
+        final netCtrl = VideoPlayerController.networkUrl(
+          Uri.parse(url),
+          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        );
+        await netCtrl.initialize();
+        ctrl = netCtrl;
+      }
+      await ctrl.setLooping(true);
+      // Preloaded controllers ALWAYS start silent; only the single active
+      // reel may unmute and play audio!
+      await ctrl.setVolume(0.0);
+      _controllers[url] = ctrl;
+      _evictIfNeeded();
+    } catch (e) {
+      debugPrint('[Reels] video init failed for $url: $e');
+      await ctrl?.dispose();
+    } finally {
+      _initializing.remove(url);
+    }
+  }
+
+  void _evictIfNeeded() {
+    while (_controllers.length > _maxCached) {
+      final victimKey = _controllers.keys.firstWhere(
+        (k) => !_activeUrls.contains(k),
+        orElse: () => '',
+      );
+      if (victimKey.isEmpty) break;
+      final victim = _controllers.remove(victimKey);
+      victim?.dispose();
+    }
+  }
+}
+
+class _ReelVideoLayerState extends State<_ReelVideoLayer> {
+  VideoPlayerController? _controller;
+  Timer? _audioRampTimer;
+  double _currentGain = 0.0;
+  bool _ready = false;
+
+  bool get _isAudioOwner =>
+      _ReelVideoPreloader.instance.activeVideoUrl == widget.videoUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _reelsMuted.addListener(_syncVolume);
+    _ReelVideoPreloader.instance.activeUrl.addListener(_onActiveUrlChanged);
+    final cached = _ReelVideoPreloader.instance.acquire(widget.videoUrl);
+    if (cached != null && cached.value.isInitialized) {
+      _controller = cached;
+      _ready = true;
+      _applyPlaybackState();
+    } else {
+      _initFresh();
+    }
+  }
+
+  void _onActiveUrlChanged() {
+    if (!mounted) return;
+    _applyPlaybackState();
+  }
+
+  void _applyPlaybackState() {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final shouldPlay = !widget.isPaused && _isAudioOwner;
+    if (shouldPlay) {
+      ctrl.play();
+      _rampVolumeTo(
+        _reelsMuted.value ? 0.0 : 1.0,
+        const Duration(milliseconds: 180),
+      );
+    } else {
+      _audioRampTimer?.cancel();
+      _currentGain = 0.0;
+      ctrl.setVolume(0.0);
+      ctrl.pause();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReelVideoLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isPaused != widget.isPaused) {
+      _applyPlaybackState();
+    }
+  }
+
+  Future<void> _initFresh() async {
+    await _ReelVideoPreloader.instance.preload(widget.videoUrl);
+    final ctrl = _ReelVideoPreloader.instance.acquire(widget.videoUrl);
+    if (!mounted || ctrl == null || !ctrl.value.isInitialized) return;
+    ctrl.setVolume(0.0);
+    setState(() {
+      _controller = ctrl;
+      _ready = true;
+    });
+    _applyPlaybackState();
+  }
+
+  void _rampVolumeTo(double target, Duration duration) {
+    _audioRampTimer?.cancel();
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final start = _currentGain;
+    const steps = 8;
+    var step = 0;
+    final stepMs = (duration.inMilliseconds / steps).round().clamp(12, 60);
+    _audioRampTimer = Timer.periodic(Duration(milliseconds: stepMs), (timer) {
+      if (!mounted || _controller != ctrl) {
+        timer.cancel();
+        return;
+      }
+      step++;
+      final frac = (step / steps).clamp(0.0, 1.0);
+      _currentGain = start + (target - start) * frac;
+      ctrl.setVolume(_currentGain);
+      if (step >= steps) timer.cancel();
+    });
+  }
+
+  void _syncVolume() {
+    if (!_isAudioOwner || widget.isPaused) {
+      _audioRampTimer?.cancel();
+      _currentGain = 0.0;
+      _controller?.setVolume(0.0);
+      return;
+    }
+    _rampVolumeTo(
+      _reelsMuted.value ? 0.0 : 1.0,
+      const Duration(milliseconds: 160),
+    );
+  }
+
+  @override
+  void dispose() {
+    _audioRampTimer?.cancel();
+    _reelsMuted.removeListener(_syncVolume);
+    _ReelVideoPreloader.instance.activeUrl.removeListener(_onActiveUrlChanged);
+    final ctrl = _controller;
+    if (ctrl != null) {
+      ctrl.setVolume(0.0);
+      ctrl.pause();
+    }
+    _ReelVideoPreloader.instance.release(widget.videoUrl);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _controller;
+    final hasSize =
+        ctrl != null && ctrl.value.size.width > 0 && ctrl.value.size.height > 0;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _ReelMediaImage(
+          source: widget.posterSource,
+          cacheWidth: 960,
+        ),
+        if (_ready && hasSize)
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 220),
+            opacity: _ready ? 1.0 : 0.0,
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: ctrl.value.size.width,
+                height: ctrl.value.size.height,
+                child: VideoPlayer(ctrl),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Snaps to the next/previous page after dragging just 10% of the screen (~80px)
+/// OR any gentle flick (`> 180 px/s`), instead of Flutter's stock 50% (~420px).
+class _SnappyPagePhysics extends PageScrollPhysics {
+  final int Function() getAnchorPage;
+
+  const _SnappyPagePhysics({
+    required this.getAnchorPage,
+    super.parent,
+  });
+
+  @override
+  _SnappyPagePhysics applyTo(ScrollPhysics? ancestor) {
+    return _SnappyPagePhysics(
+      getAnchorPage: getAnchorPage,
+      parent: buildParent(ancestor),
+    );
+  }
+
+  @override
+  SpringDescription get spring => SpringDescription.withDampingRatio(
+        mass: 0.6,
+        stiffness: 320.0,
+        ratio: 1.0,
+      );
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if ((velocity <= 0.0 && position.pixels <= position.minScrollExtent) ||
+        (velocity >= 0.0 && position.pixels >= position.maxScrollExtent)) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final viewport = position.viewportDimension;
+    if (viewport <= 0) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+
+    final page = position.pixels / viewport;
+    final anchor = getAnchorPage().toDouble();
+    final delta = page - anchor;
+
+    double targetPage;
+    if (delta.abs() >= 1.0) {
+      targetPage = page.roundToDouble();
+    } else if (velocity > 180.0) {
+      targetPage = delta >= 0.0 ? page.floorToDouble() + 1.0 : anchor;
+    } else if (velocity < -180.0) {
+      targetPage = delta <= 0.0 ? page.ceilToDouble() - 1.0 : anchor;
+    } else if (delta >= 0.10) {
+      targetPage = anchor + 1.0;
+    } else if (delta <= -0.10) {
+      targetPage = anchor - 1.0;
+    } else {
+      targetPage = anchor;
+    }
+
+    final minPage = position.minScrollExtent / viewport;
+    if (targetPage < minPage) targetPage = minPage;
+    if (position.maxScrollExtent.isFinite) {
+      final maxPage = position.maxScrollExtent / viewport;
+      if (targetPage > maxPage) targetPage = maxPage;
+    }
+
+    final target = targetPage * viewport;
+    if (target != position.pixels) {
+      return ScrollSpringSimulation(
+        spring,
+        position.pixels,
+        target,
+        velocity,
+        tolerance: toleranceFor(position),
+      );
+    }
+    return null;
   }
 }
 

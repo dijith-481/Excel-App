@@ -120,7 +120,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
         }
       },
       builder: (context, state) {
-        return Scaffold(
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final overlayStyle =
+            (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
+          statusBarIconBrightness:
+              isDark ? Brightness.light : Brightness.dark,
+          systemNavigationBarIconBrightness:
+              isDark ? Brightness.light : Brightness.dark,
+        );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: Scaffold(
           resizeToAvoidBottomInset: false,
           extendBody: true,
           backgroundColor: Theme.of(context).colorScheme.surface,
@@ -179,6 +194,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             ],
           ),
           ),
+        ),
         );
       },
     );

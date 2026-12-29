@@ -9,6 +9,7 @@ import 'package:excelapp2025/features/navigation/main_navigation_screen.dart';
 import 'package:excelapp2025/features/welcome/bloc/welcome_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:video_player/video_player.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 /// Research-backed calm onboarding timing & curves (iOS HIG / M3 Emphasized Decelerate):
@@ -78,24 +79,24 @@ const List<_OnboardingSlide> _slides = [
     heroRond: 100,
   ),
   _OnboardingSlide(
-    leadLine: 'Explore every',
-    heroWord: 'dimension...',
+    leadLine: 'Three days of',
+    heroWord: 'pure Excel.',
     body:
-        'Competitions, hands-on workshops, talks, and proshows curated across every corner of engineering.',
+        'Late-night builds, loud stages, packed corridors, and the kind of campus chaos you only get once a year at MEC.',
     heroWght: 870,
     heroWdth: 128,
     heroRond: 88,
-    showcaseImage: 'assets/images/cyberquest.png',
+    showcaseImage: 'assets/reels/ob_slide2_build.webp',
   ),
   _OnboardingSlide(
-    leadLine: 'Your fest,',
-    heroWord: 'all in sync...',
+    leadLine: 'Make it',
+    heroWord: 'yours.',
     body:
-        'Track schedules, save favorite events, and keep your Excel 2026 pass right at your fingertips.',
+        'Save what matters, skip the chaos, and keep your fest pass one tap away.',
     heroWght: 880,
     heroWdth: 126,
     heroRond: 96,
-    showcaseImage: 'assets/images/bts.png',
+    showcaseImage: 'assets/reels/ob_slide3_team.webp',
   ),
 ];
 
@@ -197,7 +198,10 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
       _precached = true;
       // Pre-decode Home's opening hero image so Onboarding -> Home is instant & silky.
       precacheImage(
-        ResizeImage(const AssetImage('assets/images/bts.png'), width: 960),
+        ResizeImage(
+          const AssetImage('assets/reels/ob_slide2_build.webp'),
+          width: 960,
+        ),
         context,
       );
       precacheImage(const AssetImage(ExcelAssets.logoLockup), context);
@@ -258,7 +262,11 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
               left: 0,
               right: 0,
               top: 0,
-              height: size.height * 0.64,
+              height: lerpDouble(
+                size.height * 0.64,
+                size.height * 0.45,
+                (_pageOffset - 1.0).clamp(0.0, 1.0),
+              )!,
               child: Opacity(
                 opacity: (splitProgress * 1.4).clamp(0.0, 1.0),
                 child: _UpperShowcaseArtwork(
@@ -506,21 +514,21 @@ class _FloatingHighlightCards extends StatelessWidget {
     // the raised hero logo & headline — zero cards cluttering the top.
     final specs = [
       _CardSpec(
-        image: 'assets/images/cyberquest.png',
-        anchorX: 0.04,
-        anchorY: 0.66,
+        image: 'assets/reels/dl_card_1798567025297.webp',
+        anchorX: 0.03,
+        anchorY: 0.67,
         ampX: 18,
         ampY: 9,
         freqX: 1.0,
         freqY: 1.2,
         phase: 0.3,
-        size: const Size(74, 92),
+        size: const Size(102, 62),
         angle: -0.14,
         delay: 0.0,
         scatterY: 60,
       ),
       _CardSpec(
-        image: 'assets/images/lol.png',
+        image: 'assets/reels/dl_card_fireworks.webp',
         anchorX: 0.24,
         anchorY: 0.77,
         ampX: 16,
@@ -534,7 +542,7 @@ class _FloatingHighlightCards extends StatelessWidget {
         scatterY: 65,
       ),
       _CardSpec(
-        image: 'assets/images/bts.png',
+        image: 'assets/reels/dl_card_hoodie_crowd.webp',
         anchorX: 0.43,
         anchorY: 0.68,
         ampX: 18,
@@ -548,7 +556,7 @@ class _FloatingHighlightCards extends StatelessWidget {
         scatterY: 65,
       ),
       _CardSpec(
-        image: 'assets/images/discover_bg.png',
+        image: 'assets/reels/dl_card_students_mic.webp',
         anchorX: 0.61,
         anchorY: 0.78,
         ampX: 16,
@@ -562,15 +570,15 @@ class _FloatingHighlightCards extends StatelessWidget {
         scatterY: 70,
       ),
       _CardSpec(
-        image: 'assets/images/cyberquest.png',
-        anchorX: 0.77,
-        anchorY: 0.67,
+        image: 'assets/reels/dl_card_concert_trio.webp',
+        anchorX: 0.72,
+        anchorY: 0.68,
         ampX: 18,
         ampY: 10,
         freqX: 0.95,
         freqY: 1.15,
         phase: 5.4,
-        size: const Size(72, 90),
+        size: const Size(98, 60),
         angle: -0.12,
         delay: 0.26,
         scatterY: 65,
@@ -650,6 +658,72 @@ class _FloatingHighlightCards extends StatelessWidget {
   }
 }
 
+class _OnboardingLoopVideo extends StatefulWidget {
+  final String assetPath;
+  final String posterAsset;
+
+  const _OnboardingLoopVideo({
+    required this.assetPath,
+    required this.posterAsset,
+  });
+
+  @override
+  State<_OnboardingLoopVideo> createState() => _OnboardingLoopVideoState();
+}
+
+class _OnboardingLoopVideoState extends State<_OnboardingLoopVideo> {
+  VideoPlayerController? _controller;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final ctrl = VideoPlayerController.asset(
+      widget.assetPath,
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
+    _controller = ctrl;
+    ctrl.initialize().then((_) {
+      if (!mounted) return;
+      ctrl
+        ..setLooping(true)
+        ..setVolume(0.0)
+        ..play();
+      setState(() => _ready = true);
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _controller;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(widget.posterAsset, fit: BoxFit.cover, cacheWidth: 900),
+        if (_ready && ctrl != null)
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 350),
+            opacity: _ready ? 1.0 : 0.0,
+            child: FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: ctrl.value.size.width,
+                height: ctrl.value.size.height,
+                child: VideoPlayer(ctrl),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _CardSpec {
   final String image;
   final double anchorX;
@@ -721,25 +795,26 @@ class _UpperShowcaseArtwork extends StatelessWidget {
                     child: Opacity(
                       opacity: slide2Opacity,
                       child: Image.asset(
-                        'assets/images/cyberquest.png',
+                        'assets/reels/ob_slide2_build.webp',
                         fit: BoxFit.cover,
                         cacheWidth: 900,
                       ),
                     ),
                   ),
                 ),
-              // Slide 3 artwork glides smoothly in from right with subtle settle-zoom
+              // Slide 3 artwork glides cleanly with ~20% zoom framing all 6 friends
               if (slide3Opacity > 0.005)
                 Transform.translate(
                   offset: Offset(slide3ShiftX, 0),
                   child: Transform.scale(
-                    scale: baseScale + (1.0 - t) * 0.05,
+                    scale: 1.0,
                     child: Opacity(
                       opacity: slide3Opacity,
                       child: Image.asset(
-                        'assets/images/bts.png',
+                        'assets/reels/ob_slide3_team.webp',
                         fit: BoxFit.cover,
-                        cacheWidth: 900,
+                        alignment: const Alignment(0, -0.10),
+                        cacheWidth: 960,
                       ),
                     ),
                   ),
@@ -933,7 +1008,8 @@ Path _buildSculptedGlassEdge(
   final h = size.height;
   // Already shaped hidden above the top edge on Slide 1 so the faceted glass
   // edge descends smoothly straight down as the user moves to Slide 2.
-  final baseY = lerpDouble(-80.0, h * 0.525, splitProgress)!;
+  final settledY = lerpDouble(h * 0.525, h * 0.42, ridgeShift)!;
+  final baseY = lerpDouble(-80.0, settledY, splitProgress)!;
 
   final pts = <Offset>[
     Offset(0, baseY + lerpDouble(6, -18, ridgeShift)!),

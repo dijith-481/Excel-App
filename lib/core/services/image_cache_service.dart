@@ -12,7 +12,27 @@ class ImageCacheService {
   ImageCacheService._internal();
 
   final Map<String, Uint8List> _memoryCache = {};
-  final int _maxMemoryCacheSize = 50;
+  final Map<String, Future<Uint8List?>> _inFlight = {};
+  final int _maxMemoryCacheSize = 80;
+
+  /// Synchronous memory-cache lookup for 0-frame instant rendering (no flash).
+  Uint8List? getCachedSync(String url) => _memoryCache[url];
+
+  /// Prefetch a batch of image URLs silently in the background into memory & disk.
+  /// Caps concurrency at 3 so scrolling stays silky on midrange/low-end phones.
+  Future<void> preloadUrls(Iterable<String> urls) async {
+    final pending = urls
+        .where((u) => u.startsWith('http') && !_memoryCache.containsKey(u))
+        .toSet()
+        .toList();
+    if (pending.isEmpty) return;
+
+    const batchSize = 3;
+    for (var i = 0; i < pending.length; i += batchSize) {
+      final slice = pending.skip(i).take(batchSize);
+      await Future.wait(slice.map(getImage));
+    }
+  }
 
   /// Get cache directory for images
   Future<Directory> _getCacheDirectory() async {
@@ -29,13 +49,27 @@ class ImageCacheService {
     return md5.convert(utf8.encode(url)).toString();
   }
 
-  /// Load image from cache or download
+  /// Load image from cache or download (deduplicates concurrent requests)
   Future<Uint8List?> getImage(String url) async {
     // Check memory cache first
     if (_memoryCache.containsKey(url)) {
       return _memoryCache[url];
     }
 
+    // Share in-flight fetch if another widget or preloader already started it
+    final existing = _inFlight[url];
+    if (existing != null) return existing;
+
+    final future = _fetchAndCache(url);
+    _inFlight[url] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlight.remove(url);
+    }
+  }
+
+  Future<Uint8List?> _fetchAndCache(String url) async {
     // Check disk cache
     final cacheKey = _generateCacheKey(url);
     final cacheDir = await _getCacheDirectory();
@@ -129,7 +163,35 @@ class _CachedImageState extends State<CachedImage> {
   @override
   void initState() {
     super.initState();
-    _loadImage();
+    final sync = _cacheService.getCachedSync(widget.imageUrl);
+    if (sync != null) {
+      _imageBytes = sync;
+      _isLoading = false;
+    } else {
+      _loadImage();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant CachedImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      final sync = _cacheService.getCachedSync(widget.imageUrl);
+      if (sync != null) {
+        setState(() {
+          _imageBytes = sync;
+          _isLoading = false;
+          _hasError = false;
+        });
+      } else {
+        setState(() {
+          _imageBytes = null;
+          _isLoading = true;
+          _hasError = false;
+        });
+        _loadImage();
+      }
+    }
   }
 
   Future<void> _loadImage() async {

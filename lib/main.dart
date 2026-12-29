@@ -23,6 +23,7 @@ void main() async {
   bool hasSeenOnboarding = false;
   ThemeMode initialThemeMode = ThemeMode.light;
   try {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,
@@ -76,7 +77,17 @@ class MyApp extends StatelessWidget {
         builder: (context, themeMode) {
           final isDark = themeMode == ThemeMode.dark;
           SystemChrome.setSystemUIOverlayStyle(
-            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+            (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+              statusBarIconBrightness:
+                  isDark ? Brightness.light : Brightness.dark,
+              systemNavigationBarIconBrightness:
+                  isDark ? Brightness.light : Brightness.dark,
+            ),
           );
           return MaterialApp(
             debugShowCheckedModeBanner: false,

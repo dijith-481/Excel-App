@@ -1711,6 +1711,32 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                       if ((_liveRegistered || widget.isRegistered) &&
                           _teamDetails != null) ...[
                         GestureDetector(
+                          onTap: () => showEventQrDialog(
+                            context,
+                            eventId: widget.eventId,
+                            eventName: widget.name,
+                            accent: widget.accent,
+                            teamCode: _teamDetails?['id']?.toString(),
+                          ),
+                          child: Container(
+                            width: lerpDouble(46.0, 52.0, expandT)!,
+                            height: lerpDouble(46.0, 52.0, expandT)!,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.24),
+                            ),
+                            child: Center(
+                              child: HugeIcon(
+                                icon: HugeIcons.strokeRoundedQrCode,
+                                color: Colors.white,
+                                size: lerpDouble(20.0, 22.0, expandT)!,
+                                strokeWidth: 2.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
                           onTap: () {
                             final code = _teamDetails?['id']?.toString() ?? '';
                             if (code.isNotEmpty) _copyTeamCode(code);
