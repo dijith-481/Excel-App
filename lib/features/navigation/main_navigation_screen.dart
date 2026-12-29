@@ -136,7 +136,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                   excelButtonKey: _excelButtonKey,
                   destinations: _destinations,
                   onSelected: (index) {
-                    if (index == 1 && state.navBarIndex == 1) {
+                    if ((index == 1 && state.navBarIndex == 1) ||
+                        (index == 2 && state.navBarIndex == 2)) {
                       context.read<IndexCubit>().requestExploreSearchFocus();
                       return;
                     }

@@ -117,8 +117,8 @@ class _DiscoverCardState extends State<DiscoverCard>
     Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder<void>(
         opaque: false,
-        transitionDuration: const Duration(milliseconds: 520),
-        reverseTransitionDuration: const Duration(milliseconds: 380),
+        transitionDuration: const Duration(milliseconds: 420),
+        reverseTransitionDuration: const Duration(milliseconds: 420),
         pageBuilder: (_, animation, __) => EventDetailScreen(
           eventId: widget.event.id,
           previewEvent: widget.event,
@@ -270,6 +270,7 @@ class _DiscoverCardState extends State<DiscoverCard>
             height: size,
             fit: BoxFit.cover,
             cacheWidth: 180,
+            gaplessPlayback: true,
           )
         : icon.isNotEmpty
             ? CachedImage(

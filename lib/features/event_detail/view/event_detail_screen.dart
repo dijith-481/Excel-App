@@ -298,18 +298,24 @@ class _EventDetailSheetLayout extends StatefulWidget {
       _EventDetailSheetLayoutState();
 }
 
-class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
+class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
+    with SingleTickerProviderStateMixin {
   final DraggableScrollableController _sheetController =
       DraggableScrollableController();
+  late final AnimationController _registerSweepController;
   double _sheetExtent = 0.58;
   bool _isDismissing = false;
-  bool _dismissedByDrag = false;
   bool _isPointerDown = false;
+  bool _isSweepingRegister = false;
 
   @override
   void initState() {
     super.initState();
     _sheetController.addListener(_onExtentChanged);
+    _registerSweepController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
   }
 
   void _onExtentChanged() {
@@ -326,11 +332,22 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
 
   void _dismiss({bool fromDrag = true}) {
     if (_isDismissing || !mounted) return;
-    setState(() {
-      _isDismissing = true;
-      _dismissedByDrag = fromDrag;
-    });
+    setState(() => _isDismissing = true);
     Navigator.of(context).pop();
+  }
+
+  Future<void> _onRegisterTap() async {
+    if (widget.isLoading || _isSweepingRegister) return;
+    setState(() => _isSweepingRegister = true);
+    try {
+      await _registerSweepController.forward(from: 0.0);
+    } finally {
+      if (mounted) {
+        _registerSweepController.reset();
+        setState(() => _isSweepingRegister = false);
+      }
+    }
+    if (mounted) widget.onRegister();
   }
 
   void _onHandleDragUpdate(DragUpdateDetails details, double screenH) {
@@ -363,6 +380,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
 
   @override
   void dispose() {
+    _registerSweepController.dispose();
     _sheetController.removeListener(_onExtentChanged);
     _sheetController.dispose();
     super.dispose();
@@ -431,8 +449,23 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
       onPointerDown: (_) => _isPointerDown = true,
       onPointerUp: (_) {
         _isPointerDown = false;
-        if (_sheetController.isAttached && _sheetController.size <= 0.30) {
+        if (_sheetController.isAttached && _sheetController.size < 0.36) {
           _dismiss(fromDrag: true);
+        } else if (_sheetController.isAttached) {
+          final s = _sheetController.size;
+          if (s > 0.36 && s < 0.56) {
+            _sheetController.animateTo(
+              0.58,
+              duration: const Duration(milliseconds: 280),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            );
+          } else if (s >= 0.56 && s < 0.92 && s != 0.58) {
+            _sheetController.animateTo(
+              s > 0.74 ? 0.94 : 0.58,
+              duration: const Duration(milliseconds: 280),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            );
+          }
         }
       },
       onPointerCancel: (_) => _isPointerDown = false,
@@ -507,13 +540,14 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
                 onTap: _dismiss,
                 child: ColoredBox(
                   color: Colors.black.withValues(
-                    alpha: (0.68 * (_sheetExtent / 0.58) * bgT).clamp(0.0, 0.68),
+                    alpha: (0.68 * (_sheetExtent / 0.58) * riseT)
+                        .clamp(0.0, 0.68),
                   ),
                 ),
               ),
 
-              // Hero photo stays anchored at top: 0, stretches smoothly behind the
-              // descending sheet, AND gently blurs into soft mist while dismissing!
+              // Symmetric hero photo: fades in smoothly with soft focus pull on open,
+              // and blurs/fades out identically on dismiss or pull-down!
               Positioned(
                 left: 0,
                 right: 0,
@@ -521,18 +555,21 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
                 height: dynamicHeroHeight,
                 child: IgnorePointer(
                   child: Opacity(
-                    opacity: heroAlpha,
+                    opacity: (riseT *
+                            (1.0 - expandT * 0.45) *
+                            (1.0 - pullDownT * 0.90))
+                        .clamp(0.0, 1.0),
                     child: Transform.scale(
-                      scale: (1.06 - bgT * 0.06) + expandT * 0.08 + pullDownT * 0.06,
-                      child: pullBlur > 0.2
-                          ? ImageFiltered(
-                              imageFilter: ImageFilter.blur(
-                                sigmaX: pullBlur,
-                                sigmaY: pullBlur,
-                              ),
-                              child: heroPhoto,
-                            )
-                          : heroPhoto,
+                      scale: 1.0 + expandT * 0.08 + pullDownT * 0.06,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: (pullBlur + (1.0 - riseT) * 18.0)
+                              .clamp(0.0, 22.0),
+                          sigmaY: (pullBlur + (1.0 - riseT) * 18.0)
+                              .clamp(0.0, 22.0),
+                        ),
+                        child: heroPhoto,
+                      ),
                     ),
                   ),
                 ),
@@ -544,7 +581,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
             left: ExcelSpacing.pageMargin,
             top: topPad + 10,
             child: Opacity(
-              opacity: (heroFade * bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+              opacity: (heroFade * riseT * (1.0 - pullDownT)).clamp(0.0, 1.0),
               child: Material(
                 color: Colors.white.withValues(alpha: 0.88),
                 shape: const CircleBorder(),
@@ -574,74 +611,84 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
             right: ExcelSpacing.pageMargin,
             bottom: screenH * _sheetExtent + 16,
             child: IgnorePointer(
-              child: Opacity(
-                opacity: (heroFade * bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.calendar_today_rounded,
-                            label: 'Date',
-                            value: widget.dateLabel,
-                            accent: const Color(0xFFC81D5E),
+              child: Builder(
+                builder: (context) {
+                  final pillsOpacity =
+                      (heroFade * riseT * (1.0 - pullDownT)).clamp(0.0, 1.0);
+                  if (pillsOpacity <= 0.01) return const SizedBox.shrink();
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.calendar_today_rounded,
+                              label: 'Date',
+                              value: widget.dateLabel,
+                              accent: const Color(0xFFC81D5E),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.schedule_rounded,
-                            label: 'Time',
-                            value: widget.timeLabel,
-                            accent: const Color(0xFFD95B26),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.schedule_rounded,
+                              label: 'Time',
+                              value: widget.timeLabel,
+                              accent: const Color(0xFFD95B26),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.location_on_outlined,
-                            label: 'Venue',
-                            value: widget.venueLabel,
-                            accent: const Color(0xFF007A8C),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.location_on_outlined,
+                              label: 'Venue',
+                              value: widget.venueLabel,
+                              accent: const Color(0xFF007A8C),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.payments_outlined,
-                            label: 'Entry Fee',
-                            value: widget.feeLabel,
-                            accent: const Color(0xFF6B46C1),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.payments_outlined,
+                              label: 'Entry Fee',
+                              value: widget.feeLabel,
+                              accent: const Color(0xFF6B46C1),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.emoji_events_outlined,
-                            label: 'Prize',
-                            value: widget.prizeLabel,
-                            accent: const Color(0xFFC2820A),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.emoji_events_outlined,
+                              label: 'Prize',
+                              value: widget.prizeLabel,
+                              accent: const Color(0xFFC2820A),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _HeroStatPill(
-                            icon: Icons.groups_outlined,
-                            label: 'Team',
-                            value: widget.teamLabel,
-                            accent: const Color(0xFFB83280),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _HeroStatPill(
+                              icon: Icons.groups_outlined,
+                              label: 'Team',
+                              value: widget.teamLabel,
+                              accent: const Color(0xFFB83280),
+                              opacity: pillsOpacity,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -651,49 +698,12 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
         Builder(
           builder: (context) {
             final fullSheetTop = screenH * (1.0 - _sheetExtent);
-            final fullSheetRect = Rect.fromLTWH(
-              0,
-              fullSheetTop,
-              MediaQuery.sizeOf(context).width,
-              screenH - fullSheetTop,
-            );
-            final startRect = widget.originRect ??
-                Rect.fromLTWH(
-                  ExcelSpacing.pageMargin,
-                  fullSheetTop + 160,
-                  MediaQuery.sizeOf(context).width -
-                      ExcelSpacing.pageMargin * 2,
-                  120,
-                );
-            // If dismissed by dragging down, continue STRAIGHT DOWN off screen
-            // instead of lerping back UP to `originRect`!
-            final targetRect = _dismissedByDrag
-                ? Rect.fromLTWH(
-                    0,
-                    screenH + 24,
-                    MediaQuery.sizeOf(context).width,
-                    screenH - fullSheetTop,
-                  )
-                : startRect;
-            final morphRect = Rect.lerp(targetRect, fullSheetRect, riseT)!;
-            final bottomRadius = lerpDouble(
-              _dismissedByDrag ? 0.0 : 28.0,
-              0.0,
-              riseT,
-            )!;
-            final topRadius = lerpDouble(
-              _dismissedByDrag ? sheetRadius : 28.0,
-              sheetRadius,
-              riseT,
-            )!;
-            final contentFade = _dismissedByDrag
-                ? riseT.clamp(0.0, 1.0)
-                : ((riseT - 0.18) / 0.62).clamp(0.0, 1.0);
 
-            // When dismissing (Back button OR drag down): slide straight down at
-            // FULL height — zero shrinking from top/bottom!
-            if (_isDismissing) {
-              final slideDownY = (1.0 - riseT) * (screenH - fullSheetTop + 48);
+            // Exact symmetric open/dismiss: sheet slides straight up on open
+            // and straight down on dismiss at the exact same speed & curve!
+            final slideDownY = (1.0 - riseT) * (screenH - fullSheetTop + 48);
+
+            if (_isDismissing || riseT < 0.992) {
               return Positioned(
                 left: 0,
                 right: 0,
@@ -761,78 +771,13 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
               );
             }
 
-            // Opening morph: smooth Rect.lerp from tapped card -> resting sheet!
-            if (riseT < 0.992) {
-              return Positioned.fromRect(
-                rect: morphRect,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(topRadius),
-                    bottom: Radius.circular(bottomRadius),
-                  ),
-                  child: Container(
-                    color: scheme.surface.withValues(alpha: 0.96),
-                    padding: EdgeInsets.fromLTRB(
-                      ExcelSpacing.pageMargin,
-                      14,
-                      ExcelSpacing.pageMargin,
-                      0,
-                    ),
-                    child: Opacity(
-                      opacity: contentFade,
-                      child: SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Center(
-                              child: Container(
-                                width: 42,
-                                height: 4.5,
-                                decoration: BoxDecoration(
-                                  color: widget.accent.withValues(alpha: 0.34),
-                                  borderRadius: ExcelRadius.pill,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              widget.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ExcelTypography.flex(
-                                fontSize: 30,
-                                wght: 920,
-                                wdth: 108,
-                                rond: 95,
-                                slnt: -4,
-                                letterSpacing: -0.9,
-                                color: scheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              widget.subtitle.replaceAll('  •  Excel 2026', ''),
-                              style: ExcelTypography.labelSm(
-                                color: widget.accent,
-                              ).copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }
-
             return DraggableScrollableSheet(
           controller: _sheetController,
           initialChildSize: 0.58,
           minChildSize: 0.0,
           maxChildSize: 0.94,
-          snap: false,
+          snap: true,
+          snapSizes: const [0.58, 0.94],
           builder: (context, scrollController) {
             return ClipRRect(
               borderRadius: BorderRadius.only(
@@ -1165,17 +1110,46 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
           child: IgnorePointer(
             ignoring: _isDismissing,
             child: Opacity(
-              opacity: (bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+              opacity: (riseT * (1.0 - pullDownT)).clamp(0.0, 1.0),
               child: Transform.translate(
-                offset: Offset(0, sheetOffsetY * 0.65),
-                child: Material(
-              color: widget.accent,
-              borderRadius: ExcelRadius.pill,
-              elevation: 0,
-              child: InkWell(
-                borderRadius: ExcelRadius.pill,
-                onTap: widget.isLoading ? null : widget.onRegister,
-                child: Padding(
+                offset: Offset(0, (1.0 - riseT) * 48),
+                child: ClipRRect(
+                  borderRadius: ExcelRadius.pill,
+                  child: Material(
+                    color: widget.accent,
+                    borderRadius: ExcelRadius.pill,
+                    elevation: 0,
+                    child: InkWell(
+                      borderRadius: ExcelRadius.pill,
+                      onTap: widget.isLoading ? null : _onRegisterTap,
+                      child: Stack(
+                        children: [
+                          // Smooth left-to-right liquid color sweep on tap
+                          if (_isSweepingRegister)
+                            Positioned.fill(
+                              child: AnimatedBuilder(
+                                animation: _registerSweepController,
+                                builder: (context, _) {
+                                  final sweep = const Cubic(0.22, 1.0, 0.36, 1.0)
+                                      .transform(_registerSweepController.value);
+                                  return FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: sweep,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            Colors.white.withValues(alpha: 0.22),
+                                            Colors.white.withValues(alpha: 0.36),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          Padding(
                   padding: EdgeInsets.fromLTRB(
                     24,
                     lerpDouble(12.0, 17.0, expandT)!,
@@ -1243,9 +1217,12 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
                     ],
                   ),
                 ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
             ),
           ),
         ),
@@ -1551,30 +1528,41 @@ class _HeroStatPill extends StatelessWidget {
   final String label;
   final String value;
   final Color accent;
+  final double opacity;
 
   const _HeroStatPill({
     required this.icon,
     required this.label,
     required this.value,
     required this.accent,
+    this.opacity = 1.0,
   });
 
   @override
   Widget build(BuildContext context) {
     final crispAccent = Color.lerp(accent, const Color(0xFF1A1022), 0.36)!;
+    final sigma = 26.0 * opacity;
 
     return ClipRRect(
       borderRadius: ExcelRadius.lgAll,
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
           decoration: BoxDecoration(
-            color: Color.lerp(Colors.white, accent, 0.10)!
-                .withValues(alpha: 0.92),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(Colors.white, accent, 0.14)!
+                    .withValues(alpha: 0.78 * opacity),
+                Color.lerp(Colors.white, accent, 0.26)!
+                    .withValues(alpha: 0.68 * opacity),
+              ],
+            ),
             borderRadius: ExcelRadius.lgAll,
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.96),
+              color: Colors.white.withValues(alpha: 0.80 * opacity),
               width: 0.9,
             ),
           ),
@@ -1587,7 +1575,7 @@ class _HeroStatPill extends StatelessWidget {
                   Icon(
                     icon,
                     size: 12.5,
-                    color: crispAccent,
+                    color: crispAccent.withValues(alpha: opacity),
                   ),
                   const SizedBox(width: 4),
                   Flexible(
@@ -1596,29 +1584,97 @@ class _HeroStatPill extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: ExcelTypography.labelSm(
-                        color: crispAccent,
+                        color: crispAccent.withValues(alpha: opacity),
                       ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w800),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 3),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              _MarqueeText(
+                text: value,
                 style: ExcelTypography.flex(
                   fontSize: 13.5,
                   wght: 820,
                   wdth: 100,
                   rond: 40,
-                  color: const Color(0xFF140E1A),
+                  color: const Color(0xFF140E1A).withValues(alpha: opacity),
                   tabularNums: true,
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Auto-detecting horizontal marquee: short text stays static; long overflowing
+/// values smoothly glide back & forth after a calm pause.
+class _MarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+
+  const _MarqueeText({required this.text, required this.style});
+
+  @override
+  State<_MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<_MarqueeText> {
+  final ScrollController _controller = ScrollController();
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeStart());
+  }
+
+  Future<void> _maybeStart() async {
+    if (_running || !mounted || !_controller.hasClients) return;
+    final max = _controller.position.maxScrollExtent;
+    if (max <= 2.0) return;
+    _running = true;
+    while (mounted && _controller.hasClients) {
+      await Future.delayed(const Duration(milliseconds: 1400));
+      if (!mounted || !_controller.hasClients) break;
+      final durationMs = (max * 38).clamp(1200.0, 4800.0).round();
+      await _controller.animateTo(
+        max,
+        duration: Duration(milliseconds: durationMs),
+        curve: Curves.linear,
+      );
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (!mounted || !_controller.hasClients) break;
+      await _controller.animateTo(
+        0,
+        duration: Duration(milliseconds: durationMs),
+        curve: Curves.linear,
+      );
+    }
+    _running = false;
+  }
+
+  @override
+  void dispose() {
+    _running = false;
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      child: Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        style: widget.style,
       ),
     );
   }

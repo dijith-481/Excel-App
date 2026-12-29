@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
@@ -31,7 +32,9 @@ class DiscoverScreenView extends StatefulWidget {
   State<DiscoverScreenView> createState() => _DiscoverScreenViewState();
 }
 
-class _DiscoverScreenViewState extends State<DiscoverScreenView> {
+class _DiscoverScreenViewState extends State<DiscoverScreenView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entranceController;
   int _mainTabIndex = 0; // 0 = All, 1 = Events, 2 = Competitions
   int _categoryIndex = 0;
   int _lastFocusTick = 0;
@@ -42,6 +45,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
   final Map<int, int> _lastIndexByEventId = {};
   int _filterGeneration = 0;
   String _lastFilterSignature = '';
+  bool _lastKeyboardOpen = false;
   DateTime _lastFilterChangeAt = DateTime.fromMillisecondsSinceEpoch(0);
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
@@ -49,6 +53,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
   final List<String> _allCategories = [
     'All',
+    'Liked',
     'Workshops',
     'Talks',
     'General',
@@ -58,12 +63,14 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
   ];
   final List<String> _eventCategories = [
     'All',
+    'Liked',
     'Workshops',
     'Talks',
     'General',
   ];
   final List<String> _competitionCategories = [
     'All',
+    'Liked',
     'CS-Tech',
     'Gen-Tech',
     'Non-Tech',
@@ -78,6 +85,10 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
   @override
   void initState() {
     super.initState();
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    )..forward();
     _searchController.addListener(_onSearchChanged);
     final bloc = context.read<DiscoverBloc>();
     if (bloc.state is DiscoverInitial || bloc.state is DiscoverError) {
@@ -96,14 +107,14 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
   }
 
   void _updateFilter() {
-    if (_mainTabIndex == 0) {
+    final category = _currentCategories[_categoryIndex];
+    if (_mainTabIndex == 0 || category == 'Liked') {
       context.read<DiscoverBloc>().add(
         SearchEventsEvent(query: _searchController.text),
       );
       return;
     }
     final type = _mainTabIndex == 1 ? 'events' : 'competitions';
-    final category = _currentCategories[_categoryIndex];
     context.read<DiscoverBloc>().add(
       FilterEventsByCategoryEvent(category: category, type: type),
     );
@@ -111,6 +122,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
   @override
   void dispose() {
+    _entranceController.dispose();
     _scrollController.dispose();
     _searchShrinkT.dispose();
     _searchController.removeListener(_onSearchChanged);
@@ -165,20 +177,26 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
     final isKeyboardOpen = keyboardBottom > 80;
 
-    // Hide main bottom nav dock while typing in search; restore when keyboard closes.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final cubit = context.read<IndexCubit>();
-      if (cubit.state.navBarIndex == 1) {
-        cubit.setNavBarVisible(!isKeyboardOpen);
-      }
-    });
+    // Hide main bottom nav dock ONLY when keyboard open state actually flips
+    // (avoids scheduling redundant cubit emits on every frame of IME slide!).
+    if (isKeyboardOpen != _lastKeyboardOpen) {
+      _lastKeyboardOpen = isKeyboardOpen;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final cubit = context.read<IndexCubit>();
+        if (cubit.state.navBarIndex == 1 &&
+            cubit.state.isNavBarVisible == isKeyboardOpen) {
+          cubit.setNavBarVisible(!isKeyboardOpen);
+        }
+      });
+    }
 
     return BlocListener<IndexCubit, IndexState>(
       listenWhen: (prev, curr) =>
           curr.exploreSearchFocusTick != prev.exploreSearchFocusTick,
       listener: (context, state) {
-        if (state.exploreSearchFocusTick != _lastFocusTick) {
+        if (state.navBarIndex == 1 &&
+            state.exploreSearchFocusTick != _lastFocusTick) {
           _lastFocusTick = state.exploreSearchFocusTick;
           // Toggle cleanly instead of trapping focus as a sticky state!
           if (_searchFocusNode.hasFocus) {
@@ -198,7 +216,20 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
         child: Scaffold(
           resizeToAvoidBottomInset: false,
           backgroundColor: Colors.transparent,
-          body: Stack(
+          body: AnimatedBuilder(
+            animation: _entranceController,
+            builder: (context, child) {
+              final t = const Cubic(0.22, 1.0, 0.36, 1.0)
+                  .transform(_entranceController.value);
+              return Opacity(
+                opacity: t,
+                child: Transform.translate(
+                  offset: Offset(0, (1.0 - t) * 18),
+                  child: child,
+                ),
+              );
+            },
+            child: Stack(
             fit: StackFit.expand,
             children: [
               // Full-height virtualized list with CONSTANT padding
@@ -476,6 +507,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -528,6 +560,8 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
           itemCount: _currentCategories.length,
           separatorBuilder: (_, __) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
+            final label = _currentCategories[index];
+            final isLikedChip = label == 'Liked';
             final isSelected = _categoryIndex == index;
             // Zero per-chip BackdropFilter = silky 120fps Home <-> Discover swipe!
             return GestureDetector(
@@ -552,11 +586,24 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                   ),
                 ),
                 child: Center(
-                  child: Text(
-                    _currentCategories[index],
-                    style: ExcelTypography.labelSm(
-                      color: isSelected ? Colors.white : scheme.onSurface,
-                    ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isLikedChip) ...[
+                        Icon(
+                          Icons.favorite_rounded,
+                          size: 12,
+                          color: isSelected ? Colors.white : scheme.onSurface,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        label,
+                        style: ExcelTypography.labelSm(
+                          color: isSelected ? Colors.white : scheme.onSurface,
+                        ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -577,6 +624,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
       if (_mainTabIndex == 1 && isComp) return false;
       if (_mainTabIndex == 2 && !isComp) return false;
       if (cat != 'all' &&
+          cat != 'liked' &&
           !e.category.toLowerCase().contains(cat.replaceAll('s', ''))) {
         return false;
       }
@@ -609,14 +657,30 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
           );
         }
 
-        final List<EventModel> events;
+        final isLikedOnly = _currentCategories[_categoryIndex] == 'Liked';
+        final favState = context.watch<FavoritesBloc>().state;
+        final List<EventModel> baseEvents;
         if (state is DiscoverLoaded && state.filteredEvents.isNotEmpty) {
-          events = state.filteredEvents;
+          baseEvents = state.filteredEvents;
         } else if (kDebugMode &&
             (state is DiscoverError || state is DiscoverLoaded) &&
             _filterPreviewEvents().isNotEmpty) {
-          events = _filterPreviewEvents();
+          baseEvents = _filterPreviewEvents();
         } else {
+          baseEvents = const [];
+        }
+
+        final events = isLikedOnly
+            ? baseEvents.where((e) {
+                if (!favState.isFavorite(e.id)) return false;
+                final isComp = e.eventType.toLowerCase().contains('competition');
+                if (_mainTabIndex == 1 && isComp) return false;
+                if (_mainTabIndex == 2 && !isComp) return false;
+                return true;
+              }).toList()
+            : baseEvents;
+
+        if (events.isEmpty) {
           return Padding(
             key: ValueKey('empty-$filterKey-${state is DiscoverError}'),
             padding: EdgeInsets.fromLTRB(
@@ -630,17 +694,23 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    state is DiscoverError
-                        ? Icons.cloud_off_rounded
-                        : Icons.search_off_rounded,
+                    isLikedOnly
+                        ? Icons.favorite_border_rounded
+                        : (state is DiscoverError
+                            ? Icons.cloud_off_rounded
+                            : Icons.search_off_rounded),
                     size: 54,
-                    color: scheme.primary,
+                    color: isLikedOnly
+                        ? const Color(0xFFE11D48)
+                        : scheme.primary,
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    state is DiscoverError
-                        ? 'OFFLINE RIGHT NOW'
-                        : 'NOTHING FOUND',
+                    isLikedOnly
+                        ? 'NO LIKED EVENTS'
+                        : (state is DiscoverError
+                            ? 'OFFLINE RIGHT NOW'
+                            : 'NOTHING FOUND'),
                     textAlign: TextAlign.center,
                     style: ExcelTypography.flex(
                       fontSize: 26,
@@ -654,9 +724,11 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    state is DiscoverError
-                        ? 'Check your connection and try again.'
-                        : 'Try a different keyword or filter.',
+                    isLikedOnly
+                        ? 'Swipe right on any event to save it here.'
+                        : (state is DiscoverError
+                            ? 'Check your connection and try again.'
+                            : 'Try a different keyword or filter.'),
                     textAlign: TextAlign.center,
                     style: ExcelTypography.bodyMd(
                       color: scheme.onSurfaceVariant,
@@ -722,7 +794,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                 final bool isNew = prevIdx == null;
 
                 return _VirtualizedFlipCard(
-                  key: ValueKey('flip-${event.id}-$currentGen'),
+                  key: ValueKey('ev-${event.id}'),
                   initialOffsetY: deltaY,
                   fadeIn: isNew,
                   child: card,
