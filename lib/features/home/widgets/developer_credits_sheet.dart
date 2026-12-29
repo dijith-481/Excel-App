@@ -1,130 +1,638 @@
-import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'dart:ui';
 
-class DeveloperCreditsSheet extends StatelessWidget {
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Opens the fullscreen Developer Credits signature wall with a calm fade-in
+/// over the live Excel Legacy frosted glass (zero zoom/RRect wipe).
+Future<void> showDeveloperCreditsOverlay(
+  BuildContext context, {
+  Rect? originRect,
+}) {
+  return Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: const Duration(milliseconds: 420),
+      reverseTransitionDuration: const Duration(milliseconds: 340),
+      pageBuilder: (_, __, ___) => const DeveloperCreditsSheet(),
+      transitionsBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(opacity: curved, child: child);
+      },
+    ),
+  );
+}
+
+class _DevCredit {
+  final String name;
+  final String email;
+  final String role;
+  final Alignment alignment; // target organic spot relative to screen
+  final double rotation; // subtle signature tilt (radians)
+  final Color color;
+  final double fontSize;
+  final double wght;
+  final double wdth;
+  final double rond;
+  final double slnt;
+  final double letterSpacing;
+  final bool underline;
+  final bool is2026;
+
+  const _DevCredit({
+    required this.name,
+    required this.email,
+    required this.role,
+    required this.alignment,
+    required this.rotation,
+    required this.color,
+    required this.fontSize,
+    required this.wght,
+    required this.wdth,
+    required this.rond,
+    required this.slnt,
+    required this.letterSpacing,
+    this.underline = false,
+    this.is2026 = false,
+  });
+}
+
+const List<_DevCredit> _credits = [
+  _DevCredit(
+    name: 'Pranav M',
+    email: 'pranavm265@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(-0.68, -0.90),
+    rotation: -0.06,
+    color: Color(0xFFFFC2DA),
+    fontSize: 33,
+    wght: 860,
+    wdth: 94,
+    rond: 90,
+    slnt: -10,
+    letterSpacing: -0.8,
+    underline: true,
+  ),
+  _DevCredit(
+    name: 'Anet Davis',
+    email: 'anetndavis@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.70, -0.80),
+    rotation: 0.05,
+    color: Colors.white,
+    fontSize: 25,
+    wght: 500,
+    wdth: 112,
+    rond: 100,
+    slnt: -8,
+    letterSpacing: 0.2,
+  ),
+  _DevCredit(
+    name: 'Nived R S',
+    email: 'nivedrsalini@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(-0.70, -0.62),
+    rotation: 0.04,
+    color: Color(0xFFFFD4BE),
+    fontSize: 26,
+    wght: 720,
+    wdth: 72,
+    rond: 10,
+    slnt: -10,
+    letterSpacing: 0.6,
+  ),
+  _DevCredit(
+    name: 'Ashwin Sajeev',
+    email: 'ashmercesletifercoc@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.58, -0.58),
+    rotation: -0.04,
+    color: Color(0xFFB5F5EE),
+    fontSize: 22,
+    wght: 780,
+    wdth: 96,
+    rond: 100,
+    slnt: -6,
+    letterSpacing: -0.4,
+    underline: true,
+  ),
+  // Dijith & Niranjana paired close together with generous breathing room above logo
+  _DevCredit(
+    name: 'Dijith Dinesh',
+    email: 'dijithdinesh481@gmail.com',
+    role: 'Revamped for 2026',
+    alignment: Alignment(0.0, -0.40),
+    rotation: -0.025,
+    color: Colors.white,
+    fontSize: 32,
+    wght: 920,
+    wdth: 114,
+    rond: 100,
+    slnt: -8,
+    letterSpacing: -1.0,
+    underline: true,
+    is2026: true,
+  ),
+  _DevCredit(
+    name: 'Niranjana A',
+    email: 'niranjana6002@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.02, -0.26),
+    rotation: 0.02,
+    color: Color(0xFFB5F5EE),
+    fontSize: 23,
+    wght: 520,
+    wdth: 122,
+    rond: 55,
+    slnt: -6,
+    letterSpacing: -0.2,
+    underline: true,
+  ),
+  _DevCredit(
+    name: 'Aaron Kurian Abraham',
+    email: 'aaronkuriabraham@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.0, 0.28),
+    rotation: -0.015,
+    color: Color(0xFFFDE68A),
+    fontSize: 20,
+    wght: 520,
+    wdth: 104,
+    rond: 85,
+    slnt: -9,
+    letterSpacing: 0.1,
+  ),
+  _DevCredit(
+    name: 'Joe Cyriac',
+    email: 'joecyriac20@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(-0.70, 0.50),
+    rotation: -0.05,
+    color: Color(0xFFFFD4BE),
+    fontSize: 27,
+    wght: 860,
+    wdth: 84,
+    rond: 100,
+    slnt: -10,
+    letterSpacing: -0.5,
+    underline: true,
+  ),
+  _DevCredit(
+    name: 'Isha Paulin I B',
+    email: 'ishapaulinib246@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.60, 0.50),
+    rotation: 0.03,
+    color: Color(0xFFFFC2DA),
+    fontSize: 21,
+    wght: 620,
+    wdth: 80,
+    rond: 25,
+    slnt: -9,
+    letterSpacing: 0.3,
+  ),
+  _DevCredit(
+    name: 'Anjana Anoop',
+    email: 'anjanaanoop60@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(-0.08, 0.72),
+    rotation: -0.03,
+    color: Colors.white,
+    fontSize: 25,
+    wght: 840,
+    wdth: 96,
+    rond: 80,
+    slnt: -8,
+    letterSpacing: -0.4,
+    underline: true,
+  ),
+];
+
+class DeveloperCreditsSheet extends StatefulWidget {
   const DeveloperCreditsSheet({super.key});
 
   @override
+  State<DeveloperCreditsSheet> createState() => _DeveloperCreditsSheetState();
+}
+
+class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  _DevCredit? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.85,
-      ),
-      decoration: BoxDecoration(
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(32),
-          topRight: Radius.circular(32),
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background image at full opacity
-          ClipRRect(
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(32),
-              topRight: Radius.circular(32),
-            ),
-            child: Image.asset(
-              'assets/images/contact_card_bg.png',
-              fit: BoxFit.cover,
-            ),
-          ),
-          // Gradient overlay on top
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(32),
-                topRight: Radius.circular(32),
-              ),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFFFCF0A6).withOpacity(0.5), // Lighter golden-brown
-                  Color(0xFF704F2D).withOpacity(0.7), // Darker brown
-                  Color(0xFF541E03).withOpacity(0.9), // Darkest brown
-                ],
-                stops: [0.0, 0.5, 1.0],
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final size = MediaQuery.sizeOf(context);
+    final hasSelection = _selected != null;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (_selected != null) setState(() => _selected = null);
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Subtle dark tint (~15%) so Credits feels just slightly deeper
+            // than the Excel Legacy page right underneath.
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              child: const ColoredBox(
+                color: Color(0x2614040C),
               ),
             ),
-          ),
-          // Content on top
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              Image.asset("assets/icons/divider.png", width: 340),
-              const SizedBox(height: 36),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Align(
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Core Developers & Designers',
-                    style: GoogleFonts.mulish(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900, // ExtraBlack (1000)
-                      fontSize: 22.0,
-                      height: 1.0, // line-height: 100%
-                      letterSpacing: 0.0, // letter-spacing: 0%
+
+            // Subtle luminous aura centered behind the active emblem/name
+            IgnorePointer(
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.easeOutCubic,
+                  width: hasSelection ? 360 : 280,
+                  height: hasSelection ? 360 : 280,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        (_selected?.color ?? Colors.white)
+                            .withValues(alpha: hasSelection ? 0.16 : 0.10),
+                        Colors.transparent,
+                      ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 36),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  itemCount: _developers.length,
-                  itemBuilder: (context, index) {
-                    final developer = _developers[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            developer['name']!,
-                            style: GoogleFonts.mulish(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w500,
-                              fontSize: 18.0,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            developer['email']!,
-                            style: GoogleFonts.mulish(
-                              color: Colors.white.withOpacity(0.7),
-                              fontWeight: FontWeight.w500,
-                              fontSize: 14.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+            ),
+
+            // Center Excel 2026 emblem — stays visible & rises higher above the huge focused name!
+            Center(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  final pop = Curves.easeOutBack.transform(
+                    (_controller.value / 0.35).clamp(0.0, 1.0),
+                  );
+                  return Transform.scale(scale: 0.72 + 0.28 * pop, child: child);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 520),
+                  curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                  transform: Matrix4.translationValues(
+                    0,
+                    hasSelection ? -178.0 : 0.0,
+                    0,
+                  ),
+                  child: AnimatedScale(
+                    duration: const Duration(milliseconds: 480),
+                    curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                    scale: hasSelection ? 1.48 : 1.0,
+                    child: const _Credits2026Mark(size: 92),
+                  ),
                 ),
               ),
-              const SizedBox(height: 48),
-            ],
-          ),
-        ],
+            ),
+
+            // Scattered handwritten-feeling Google Sans Flex signatures.
+            // Tapping any name smoothly glides it to center, straightens its tilt,
+            // scales it up, and fades all other names away!
+            ...List.generate(_credits.length, (i) {
+              final dev = _credits[i];
+              final isSelected = _selected?.name == dev.name;
+              final start = 0.08 + (i * 0.065).clamp(0.0, 0.62);
+
+              final restX = dev.alignment.x * (size.width * 0.42);
+              final restY = dev.alignment.y * (size.height * 0.34);
+
+              return AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  final raw =
+                      ((_controller.value - start) / 0.45).clamp(0.0, 1.0);
+                  final slide = const Cubic(0.05, 0.7, 0.1, 1.0).transform(raw);
+                  final entranceFade =
+                      Curves.easeOut.transform((raw / 0.65).clamp(0.0, 1.0));
+                  final entranceScale = 0.60 + 0.40 * slide;
+
+                  final targetOffset = isSelected
+                      ? const Offset(0, -10)
+                      : Offset(restX * slide, restY * slide);
+                  final targetOpacity = !hasSelection
+                      ? entranceFade
+                      : (isSelected ? 1.0 : 0.0);
+                  final targetRotation = isSelected ? 0.0 : dev.rotation;
+                  final targetScale = isSelected ? 1.0 : entranceScale;
+
+                  return Center(
+                    child: TweenAnimationBuilder<Offset>(
+                      tween: Tween<Offset>(end: targetOffset),
+                      duration: const Duration(milliseconds: 520),
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      builder: (context, offset, animatedChild) {
+                        return Transform.translate(
+                          offset: offset,
+                          child: animatedChild,
+                        );
+                      },
+                      child: IgnorePointer(
+                        ignoring: hasSelection && !isSelected,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 340),
+                          curve: Curves.easeOutCubic,
+                          opacity: targetOpacity,
+                          child: AnimatedRotation(
+                            duration: const Duration(milliseconds: 480),
+                            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                            turns: targetRotation / (2 * 3.141592653589793),
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 480),
+                              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                              scale: targetScale,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => setState(() {
+                                  _selected = isSelected ? null : dev;
+                                }),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isSelected ? 22 : 0,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      AnimatedDefaultTextStyle(
+                                        duration:
+                                            const Duration(milliseconds: 460),
+                                        curve:
+                                            const Cubic(0.22, 1.0, 0.36, 1.0),
+                                        textAlign: TextAlign.center,
+                                        style: isSelected
+                                            ? ExcelTypography.flex(
+                                                fontSize: 52,
+                                                wght: 960,
+                                                wdth: 118,
+                                                rond: 100,
+                                                slnt: -8,
+                                                letterSpacing: -1.8,
+                                                height: 0.96,
+                                                color: dev.color,
+                                              )
+                                            : ExcelTypography.flex(
+                                                fontSize: dev.fontSize,
+                                                wght: dev.wght,
+                                                wdth: dev.wdth,
+                                                rond: dev.rond,
+                                                slnt: dev.slnt,
+                                                letterSpacing:
+                                                    dev.letterSpacing,
+                                                height: 1.05,
+                                                color: dev.color,
+                                              ),
+                                        child: Text(
+                                          dev.name,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                      if (dev.underline && !isSelected)
+                                        CustomPaint(
+                                          size: Size(
+                                            dev.name.length *
+                                                (dev.fontSize * 0.36),
+                                            6,
+                                          ),
+                                          painter: _SignatureUnderlinePainter(
+                                            color: dev.color
+                                                .withValues(alpha: 0.42),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            }),
+
+            // Clean inline details directly below the huge chunky focused name
+            // (no heavy bottom card!). Tap anywhere to return to the wall.
+            IgnorePointer(
+              ignoring: !hasSelection,
+              child: Center(
+                child: Transform.translate(
+                  offset: const Offset(0, 108),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 380),
+                    curve: hasSelection
+                        ? const Interval(0.32, 1.0, curve: Curves.easeOutCubic)
+                        : Curves.easeInCubic,
+                    opacity: hasSelection ? 1.0 : 0.0,
+                    child: _selected == null
+                        ? const SizedBox.shrink()
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _selected!.role,
+                                textAlign: TextAlign.center,
+                                style: ExcelTypography.flex(
+                                  fontSize: 17,
+                                  wght: 720,
+                                  wdth: 106,
+                                  rond: 70,
+                                  color: _selected!.color
+                                      .withValues(alpha: 0.92),
+                                ),
+                              ),
+                              if (_selected!.email.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                GestureDetector(
+                                  onTap: () => launchUrl(
+                                    Uri.parse('mailto:${_selected!.email}'),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      HugeIcon(
+                                        icon: HugeIcons.strokeRoundedMail01,
+                                        color: Colors.white
+                                            .withValues(alpha: 0.90),
+                                        size: 16,
+                                        strokeWidth: 2,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        _selected!.email,
+                                        style: ExcelTypography.bodyMd(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.92),
+                                        ).copyWith(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          decoration: TextDecoration.underline,
+                                          decorationColor: Colors.white
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Bottom-left hint text swaps smoothly between wall & focused states
+            Positioned(
+              left: ExcelSpacing.pageMargin,
+              right: 92,
+              bottom: bottomPad + ExcelSpacing.md + 20,
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  child: Text(
+                    hasSelection
+                        ? 'Tap anywhere to return'
+                        : 'Tap any name to view contribution',
+                    key: ValueKey(hasSelection),
+                    textAlign: TextAlign.left,
+                    style: ExcelTypography.labelSm(
+                      color: Colors.white.withValues(alpha: 0.64),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // Consistent bottom-right frosted `×` close button (matches dock & Legacy!)
+            Positioned(
+              right: ExcelSpacing.pageMargin,
+              bottom: bottomPad + ExcelSpacing.md,
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.20),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    customBorder: const CircleBorder(),
+                    child: const Center(
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
 
-  static final List<Map<String, String>> _developers = [
-    {'name': 'Pranav M', 'email': 'pranavm265@gmail.com'},
-    {'name': 'Nived R S', 'email': 'nivedrsalini@gmail.com'},
-    {'name': 'Ashwin Sajeev', 'email': 'ashmercesletifercoc@gmail.com'},
-    {'name': 'Aaron Kurian Abraham', 'email': 'aaronkuriabraham@gmail.com'},
-    {'name': 'Joe Cyriac', 'email': 'joecyriac20@gmail.com'},
-    {'name': 'Anet Davis', 'email': 'anetndavis@gmail.com'},
-    {'name': 'Isha Paulin I B', 'email': 'ishapaulinib246@gmail.com'},
-    {'name': 'Niranjana A', 'email': 'niranjana6002@gmail.com'},
-    {'name': 'Anjana Anoop', 'email': 'anjanaanoop60@gmail.com'},
-  ];
+class _SignatureUnderlinePainter extends CustomPainter {
+  final Color color;
+
+  const _SignatureUnderlinePainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path()
+      ..moveTo(0, size.height * 0.7)
+      ..quadraticBezierTo(
+        size.width * 0.48,
+        size.height * 0.1,
+        size.width,
+        size.height * 0.45,
+      );
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignatureUnderlinePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _Credits2026Mark extends StatelessWidget {
+  final double size;
+
+  const _Credits2026Mark({required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    const double sourceWidth = 479;
+    const double sourceHeight = 521;
+    const double cropTopFraction = 72 / sourceHeight;
+    const double cropHeightFraction = (376 - 72) / sourceHeight;
+
+    final double fullImageHeight = size / cropHeightFraction;
+    final double fullImageWidth = fullImageHeight * (sourceWidth / sourceHeight);
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topCenter,
+          minWidth: fullImageWidth,
+          maxWidth: fullImageWidth,
+          minHeight: fullImageHeight,
+          maxHeight: fullImageHeight,
+          child: Transform.translate(
+            offset: Offset(0, -fullImageHeight * cropTopFraction),
+            child: Image.asset(
+              ExcelAssets.logoLockup,
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

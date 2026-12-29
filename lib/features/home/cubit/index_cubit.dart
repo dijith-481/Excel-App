@@ -10,6 +10,7 @@ class IndexCubit extends Cubit<IndexState> {
           navBarIndex: 0,
           isNavBarVisible: true,
           isReelsMode: false,
+          exploreSearchFocusTick: 0,
         ),
       );
 
@@ -19,6 +20,7 @@ class IndexCubit extends Cubit<IndexState> {
       navBarIndex: state.navBarIndex,
       isNavBarVisible: state.isNavBarVisible,
       isReelsMode: state.isReelsMode,
+      exploreSearchFocusTick: state.exploreSearchFocusTick,
     ),
   );
 
@@ -28,6 +30,7 @@ class IndexCubit extends Cubit<IndexState> {
       navBarIndex: index,
       isNavBarVisible: true,
       isReelsMode: index == 0 ? state.isReelsMode : false,
+      exploreSearchFocusTick: state.exploreSearchFocusTick,
     ),
   );
 
@@ -39,6 +42,7 @@ class IndexCubit extends Cubit<IndexState> {
         navBarIndex: state.navBarIndex,
         isNavBarVisible: visible,
         isReelsMode: state.isReelsMode,
+        exploreSearchFocusTick: state.exploreSearchFocusTick,
       ),
     );
   }
@@ -51,7 +55,18 @@ class IndexCubit extends Cubit<IndexState> {
         navBarIndex: state.navBarIndex,
         isNavBarVisible: state.isNavBarVisible,
         isReelsMode: inReels,
+        exploreSearchFocusTick: state.exploreSearchFocusTick,
       ),
     );
   }
+
+  void requestExploreSearchFocus() => emit(
+    IndexState(
+      quickAccessIndex: state.quickAccessIndex,
+      navBarIndex: state.navBarIndex,
+      isNavBarVisible: true,
+      isReelsMode: state.isReelsMode,
+      exploreSearchFocusTick: state.exploreSearchFocusTick + 1,
+    ),
+  );
 }

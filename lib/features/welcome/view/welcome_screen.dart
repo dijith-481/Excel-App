@@ -155,6 +155,8 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
   Timer? _cardsDelayTimer;
 
   int _currentPage = 0;
+  int _targetPage = 0;
+  DateTime? _lastNextTap;
   double _pageOffset = 0.0;
 
   @override
@@ -213,10 +215,17 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
   }
 
   void _onNextPressed() {
-    if (_currentPage < _slides.length - 1) {
-      _pageController.nextPage(
-        duration: const Duration(milliseconds: 720),
-        curve: Curves.easeInOutCubic,
+    final now = DateTime.now();
+    final isRapid =
+        _lastNextTap != null && now.difference(_lastNextTap!).inMilliseconds < 650;
+    _lastNextTap = now;
+
+    if (_targetPage < _slides.length - 1) {
+      _targetPage++;
+      _pageController.animateToPage(
+        _targetPage,
+        duration: Duration(milliseconds: isRapid ? 260 : 620),
+        curve: isRapid ? Curves.easeOutCubic : Curves.easeInOutCubic,
       );
     } else {
       context.read<WelcomeBloc>().add(GetStartedButtonClickedEvent());
@@ -299,7 +308,13 @@ class _WelcomeScreenViewState extends State<WelcomeScreenView>
                       physics: const BouncingScrollPhysics(),
                       itemCount: _slides.length,
                       onPageChanged: (index) {
-                        setState(() => _currentPage = index);
+                        setState(() {
+                          _currentPage = index;
+                          if ((_targetPage - index).abs() == 1 ||
+                              !_pageController.position.isScrollingNotifier.value) {
+                            _targetPage = index;
+                          }
+                        });
                       },
                       itemBuilder: (context, index) {
                         final slide = _slides[index];

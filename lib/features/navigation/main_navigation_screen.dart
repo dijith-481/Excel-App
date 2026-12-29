@@ -1,12 +1,13 @@
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
 import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/calendar/view/calendar_screen.dart';
 import 'package:excelapp2025/features/discover/view/discover_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/home_content.dart';
-import 'package:excelapp2025/features/home/widgets/excel_sheet.dart';
+import 'package:excelapp2025/features/home/widgets/excel_legacy_overlay.dart';
 import 'package:excelapp2025/features/profile/view/profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -19,8 +20,29 @@ class MainNavigationScreen extends StatefulWidget {
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
+class _MainNavigationScreenState extends State<MainNavigationScreen>
+    with SingleTickerProviderStateMixin {
   final Set<int> _visitedTabs = {0};
+  final GlobalKey _excelButtonKey = GlobalKey();
+  late final PageController _pageController;
+  late final AnimationController _dockEntrance;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: 0);
+    _dockEntrance = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _dockEntrance.dispose();
+    super.dispose();
+  }
 
   Widget _buildTab(int index) {
     if (!_visitedTabs.contains(index)) {
@@ -48,48 +70,84 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   ];
 
   void _openAboutExcel() {
-    showModalBottomSheet<dynamic>(
-      isScrollControlled: true,
-      useRootNavigator: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(36),
-          topRight: Radius.circular(36),
-        ),
-      ),
-      constraints: BoxConstraints(
-        minWidth: MediaQuery.of(context).size.width,
-      ),
-      context: context,
-      builder: (context) => Wrap(children: const <Widget>[AboutExcelPopUp()]),
-      isDismissible: true,
-    );
+    final size = MediaQuery.sizeOf(context);
+    Offset origin = Offset(size.width - 54, size.height - 54);
+    final box =
+        _excelButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      origin = box.localToGlobal(box.size.center(Offset.zero));
+    }
+    showExcelLegacyOverlay(context, origin: origin);
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<IndexCubit, IndexState>(
+    return BlocConsumer<IndexCubit, IndexState>(
+      listenWhen: (prev, curr) => prev.navBarIndex != curr.navBarIndex,
+      listener: (context, state) {
+        if (!_visitedTabs.contains(state.navBarIndex)) {
+          setState(() => _visitedTabs.add(state.navBarIndex));
+        }
+        if (_pageController.hasClients &&
+            (_pageController.page?.round() ?? -1) != state.navBarIndex) {
+          _pageController.animateToPage(
+            state.navBarIndex,
+            duration: const Duration(milliseconds: 380),
+            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+          );
+        }
+      },
       builder: (context, state) {
         return Scaffold(
+          resizeToAvoidBottomInset: false,
           extendBody: true,
-          body: Stack(
-            children: [
-              IndexedStack(
-                index: state.navBarIndex,
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          body: ExcelAmbientBackground(
+            child: Stack(
+              children: [
+                PageView(
+                controller: _pageController,
+                physics: const BouncingScrollPhysics(),
+                onPageChanged: (index) {
+                  if (!_visitedTabs.contains(index)) {
+                    setState(() => _visitedTabs.add(index));
+                  }
+                  if (index != state.navBarIndex) {
+                    context.read<IndexCubit>().updateNavIndex(index);
+                  }
+                },
                 children: List.generate(4, _buildTab),
               ),
-              _FloatingFrostedNavDock(
-                selectedIndex: state.navBarIndex,
-                isVisible: state.isNavBarVisible,
-                monochrome: state.navBarIndex == 0 && state.isReelsMode,
-                destinations: _destinations,
-                onSelected: (index) {
-                  setState(() => _visitedTabs.add(index));
-                  context.read<IndexCubit>().updateNavIndex(index);
+              AnimatedBuilder(
+                animation: _dockEntrance,
+                builder: (context, child) {
+                  final enter = Curves.easeOutCubic.transform(
+                    ((_dockEntrance.value - 0.18) / 0.82).clamp(0.0, 1.0),
+                  );
+                  return Transform.translate(
+                    offset: Offset(0, (1.0 - enter) * 68.0),
+                    child: Opacity(opacity: enter, child: child),
+                  );
                 },
-                onExcelTap: _openAboutExcel,
+                child: _FloatingFrostedNavDock(
+                  selectedIndex: state.navBarIndex,
+                  isVisible: state.isNavBarVisible,
+                  monochrome: state.navBarIndex == 0 && state.isReelsMode,
+                  excelButtonKey: _excelButtonKey,
+                  destinations: _destinations,
+                  onSelected: (index) {
+                    if (index == 1 && state.navBarIndex == 1) {
+                      context.read<IndexCubit>().requestExploreSearchFocus();
+                      return;
+                    }
+                    setState(() => _visitedTabs.add(index));
+                    context.read<IndexCubit>().updateNavIndex(index);
+                  },
+                  onExcelTap: _openAboutExcel,
+                ),
               ),
             ],
+          ),
           ),
         );
       },
@@ -117,6 +175,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
   final int selectedIndex;
   final bool isVisible;
   final bool monochrome;
+  final GlobalKey excelButtonKey;
   final List<_NavDestination> destinations;
   final ValueChanged<int> onSelected;
   final VoidCallback onExcelTap;
@@ -125,6 +184,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
     required this.selectedIndex,
     required this.isVisible,
     this.monochrome = false,
+    required this.excelButtonKey,
     required this.destinations,
     required this.onSelected,
     required this.onExcelTap,
@@ -138,16 +198,19 @@ class _FloatingFrostedNavDock extends StatelessWidget {
 
     final navBg = monochrome
         ? Colors.black.withValues(alpha: 0.56)
-        : surfaces.glassNavBackground;
+        : const Color(0xFFDDD4E2).withValues(alpha: 0.72);
+    final navBorderColor = monochrome
+        ? Colors.white.withValues(alpha: 0.24)
+        : Colors.white.withValues(alpha: 0.88);
     final activePill = monochrome
-        ? Colors.white.withValues(alpha: 0.18)
-        : surfaces.glassNavActivePill;
+        ? Colors.white.withValues(alpha: 0.24)
+        : Colors.white.withValues(alpha: 0.92);
     final activeContent = monochrome
         ? Colors.white
-        : surfaces.glassNavActiveContent;
+        : scheme.primary;
     final inactiveContent = monochrome
-        ? Colors.white.withValues(alpha: 0.68)
-        : surfaces.glassNavInactiveContent;
+        ? Colors.white.withValues(alpha: 0.72)
+        : const Color(0xFF4F3E43);
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -171,15 +234,26 @@ class _FloatingFrostedNavDock extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Smaller, sleeker fully-rounded 4-tab frosted pill (56px)
+                  // Sleeker liquid-glass 4-tab frosted pill (52px) with crisp rim light
                   Expanded(
-                    child: FrostedGlassContainer(
-                      height: 52,
-                      borderRadius: ExcelRadius.pill,
-                      blurSigma: ExcelGlass.blurSigma,
-                      color: navBg,
-                      borderWidth: 0,
-                      padding: const EdgeInsets.all(3),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: ExcelRadius.pill,
+                        border: Border.all(
+                          color: monochrome
+                              ? Colors.white.withValues(alpha: 0.18)
+                              : scheme.onSurface.withValues(alpha: 0.06),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: FrostedGlassContainer(
+                        height: 52,
+                        borderRadius: ExcelRadius.pill,
+                        blurSigma: 32,
+                        color: navBg,
+                        borderWidth: 1.0,
+                        borderColor: navBorderColor,
+                        padding: const EdgeInsets.all(3),
                       boxShadow: [
                         BoxShadow(
                           color: surfaces.ambientShadow,
@@ -212,11 +286,19 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                                 children: List.generate(destinations.length, (index) {
                                   final destination = destinations[index];
                                   final isSelected = index == selectedIndex;
+                                  final showSearchIcon =
+                                      index == 1 && isSelected;
 
                                   return Expanded(
                                     child: _NavIconItem(
-                                      destination: destination,
+                                      destination: showSearchIcon
+                                          ? const _NavDestination(
+                                              label: 'Search',
+                                              kind: _NavIconKind.explore,
+                                            )
+                                          : destination,
                                       isSelected: isSelected,
+                                      useSearchGlyph: showSearchIcon,
                                       activePillColor: activePill,
                                       activeContentColor: activeContent,
                                       inactiveContentColor: inactiveContent,
@@ -229,27 +311,30 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                           );
                         },
                       ),
+                      ),
                     ),
                   ),
 
                   const SizedBox(width: 12),
 
-                  // Bigger frosted translucent primary circle (68px) with white monochrome Excel logo
-                  FrostedGlassContainer(
+                  // Bigger solid opaque primary circle (68px) with white monochrome Excel logo
+                  Container(
+                    key: excelButtonKey,
                     width: 68,
                     height: 68,
-                    borderRadius: ExcelRadius.pill,
-                    blurSigma: ExcelGlass.blurSigma,
-                    color: scheme.primary.withValues(alpha: 0.56),
-                    borderWidth: 0,
-                    boxShadow: [
-                      BoxShadow(
-                        color: scheme.primary.withValues(alpha: 0.24),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                        spreadRadius: -2,
-                      ),
-                    ],
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: scheme.primary,
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: 0.28),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
+                          spreadRadius: -2,
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Material(
                       color: Colors.transparent,
                       child: InkWell(
@@ -275,6 +360,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
 class _NavIconItem extends StatelessWidget {
   final _NavDestination destination;
   final bool isSelected;
+  final bool useSearchGlyph;
   final Color activePillColor;
   final Color activeContentColor;
   final Color inactiveContentColor;
@@ -283,6 +369,7 @@ class _NavIconItem extends StatelessWidget {
   const _NavIconItem({
     required this.destination,
     required this.isSelected,
+    this.useSearchGlyph = false,
     required this.activePillColor,
     required this.activeContentColor,
     required this.inactiveContentColor,
@@ -305,12 +392,22 @@ class _NavIconItem extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _NavDuotoneGlyph(
-                kind: destination.kind,
-                color: iconColor,
-                size: 19,
-                filled: isSelected,
-              ),
+              useSearchGlyph
+                  ? SvgPicture.string(
+                      '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                      '<circle cx="10.5" cy="10.5" r="7.2" fill="#${(iconColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}"/>'
+                      '<path d="M16 16L21 21" stroke="#${(iconColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}" stroke-width="3.2" stroke-linecap="round"/>'
+                      '<circle cx="10.5" cy="10.5" r="3.2" fill="#FFFFFF" fill-opacity="0.92"/>'
+                      '</svg>',
+                      width: 20,
+                      height: 20,
+                    )
+                  : _NavDuotoneGlyph(
+                      kind: destination.kind,
+                      color: iconColor,
+                      size: 19,
+                      filled: isSelected,
+                    ),
               const SizedBox(height: 1.5),
               Text(
                 destination.label,

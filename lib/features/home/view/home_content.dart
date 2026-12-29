@@ -11,12 +11,14 @@ import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/widgets/contact_sheet.dart';
 import 'package:excelapp2025/features/home/widgets/reach_us_sheet.dart';
+import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:url_launcher/url_launcher.dart';
 
 class _HighlightClip {
   final String category;
@@ -236,6 +238,8 @@ class _HomeContentState extends State<HomeContent>
     showModalBottomSheet<dynamic>(
       isScrollControlled: true,
       useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.16),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(32),
@@ -303,11 +307,10 @@ class _HomeContentState extends State<HomeContent>
     final reelIndex = (_pageOffset.round() - 2).clamp(0, _highlightClips.length - 1);
 
     return Scaffold(
-      backgroundColor: scheme.surface,
-      body: ExcelAmbientBackground(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
             // Unified vertical PageView with 3 clear snap stops:
             // index 0 = Landing Hero, index 1 = Card View, index 2..N+1 = Reels clips.
             // Scrolling past the last Reel smoothly loops back to Home (index 0).
@@ -385,9 +388,8 @@ class _HomeContentState extends State<HomeContent>
                   screenH: screenH,
                   shadowColor: surfaces.ambientShadow,
                   onTap: () {
-                    final target = _pageOffset < 0.5 ? 1 : 2;
                     _pageController.animateToPage(
-                      target,
+                      2,
                       duration: const Duration(milliseconds: 520),
                       curve: ExcelMotion.easeOut,
                     );
@@ -415,9 +417,22 @@ class _HomeContentState extends State<HomeContent>
                 onReachUs: () => _openSheet(reachUsModal),
                 onContact: () => _openSheet(contactUsModal),
                 onNotifications: () {
-                  final cubit = context.read<IndexCubit>();
-                  Navigator.pushNamed(context, '/notifications').then((_) {
-                    if (mounted) cubit.updateIndex(0);
+                  showModalBottomSheet<dynamic>(
+                    isScrollControlled: true,
+                    useRootNavigator: true,
+                    backgroundColor: Colors.transparent,
+                    barrierColor: Colors.black.withValues(alpha: 0.16),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(32),
+                        topRight: Radius.circular(32),
+                      ),
+                    ),
+                    context: context,
+                    builder: notificationsModal,
+                    isDismissible: true,
+                  ).then((_) {
+                    if (mounted) context.read<IndexCubit>().updateIndex(0);
                   });
                 },
               ),
@@ -459,35 +474,58 @@ class _HomeContentState extends State<HomeContent>
             // Uses real registered events when loaded; in debug mode falls back to
             // realistic sample events matching EventModel for visual testing.
             if (moveUp < 0.48)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: topPad + 64 - moveUp * 24.0,
+              AnimatedBuilder(
+                animation: _entranceController,
+                builder: (context, child) {
+                  final storyIn = Curves.easeOutCubic.transform(
+                    ((_entranceController.value - 0.14) / 0.50).clamp(0.0, 1.0),
+                  );
+                  return Positioned(
+                    left: 0,
+                    right: 0,
+                    top: topPad + 64 - moveUp * 24.0 + (1.0 - storyIn) * 16.0,
+                    child: Opacity(
+                      opacity: storyIn,
+                      child: child,
+                    ),
+                  );
+                },
                 child: BlocBuilder<ProfileBloc, ProfileState>(
                   builder: (context, profileState) {
                     final List<EventModel> events;
+                    final Set<int> starredIds;
                     if (profileState is ProfileLoaded &&
                         profileState.profileModel.registeredEvents.isNotEmpty) {
                       events = List<EventModel>.from(
                         profileState.profileModel.registeredEvents,
                       );
+                      starredIds = events.map((e) => e.id).toSet();
                     } else if (kDebugMode) {
                       events = _debugPreviewUpcomingEvents();
+                      starredIds = {102, 106};
                     } else {
                       return const SizedBox.shrink();
                     }
-                    events.sort((a, b) => a.datetime.compareTo(b.datetime));
+                    final now = DateTime.now();
+                    events.sort((a, b) {
+                      final aDone = a.datetime.difference(now).inMinutes < -180;
+                      final bDone = b.datetime.difference(now).inMinutes < -180;
+                      if (aDone != bDone) return aDone ? 1 : -1;
+                      return a.datetime.compareTo(b.datetime);
+                    });
                     final fade = (1.0 - moveUp / 0.45).clamp(0.0, 1.0);
                     return Opacity(
                       opacity: fade,
-                      child: _UpcomingStoriesRow(events: events),
+                      child: _UpcomingStoriesRow(
+                        events: events,
+                        starredIds: starredIds,
+                      ),
                     );
                   },
                 ),
               ),
           ],
         ),
-      ),
     );
   }
 }
@@ -879,26 +917,32 @@ class _HomeHeroOverlay extends StatelessWidget {
         ? lerpDouble(centerLogoTop, topRestLogoTop, moveUp)!
         : lerpDouble(topRestLogoTop, barCenterY - 16, dock)!;
 
-    // Dramatic multi-axis variable-font morph (Google Sans Flex):
-    // - Page 0: Ultra-light, tall, condensed, sharp (`wght: 250, wdth: 62, ROND: 0`).
-    // - Page 1: VERY thick, wide, maximally rounded, tight (`wght: 780, wdth: 108, ROND: 100, ls: -0.8`).
-    // - Page 2: Ultra-black, tight rounded docked header (`wght: 900, wdth: 112, ROND: 100, ls: -1.0`).
+    // Dramatic 5-axis variable-font morph (Google Sans Flex):
+    // - Page 0: Tall, razor-thin, upright editorial (`wght: 200, wdth: 48, ROND: 0, slnt: 0, opsz: 144`).
+    // - Page 1: VERY chunky, wide, rounded, kinetic forward slant (`wght: 950, wdth: 126, ROND: 100, slnt: -8.5, opsz: 18`).
+    // - Page 2: Crisp ultra-bold slightly slanted docked header (`wght: 960, wdth: 112, ROND: 100, slnt: -5.0, opsz: 22`).
     final titleFontSize = lerpDouble(expandedTitleSize, 22, dock)!;
     final titleWght = dock <= 0.0
-        ? lerpDouble(220, 860, moveUp)!
-        : lerpDouble(860, 950, dock)!;
+        ? lerpDouble(200, 950, moveUp)!
+        : lerpDouble(950, 960, dock)!;
     final titleWdth = dock <= 0.0
-        ? lerpDouble(50, 108, moveUp)!
-        : lerpDouble(108, 114, dock)!;
+        ? lerpDouble(48, 126, moveUp)!
+        : lerpDouble(126, 112, dock)!;
     final titleScaleY = dock <= 0.0
         ? lerpDouble(1.24, 1.0, moveUp)!
         : 1.0;
     final titleRond = dock <= 0.0
         ? lerpDouble(0, 100, moveUp)!
         : 100.0;
+    final titleSlnt = dock <= 0.0
+        ? lerpDouble(0.0, -8.5, moveUp)!
+        : lerpDouble(-8.5, -5.0, dock)!;
+    final titleOpsz = dock <= 0.0
+        ? lerpDouble(144.0, 18.0, moveUp)!
+        : lerpDouble(18.0, 22.0, dock)!;
     final titleLetterSpacing = dock <= 0.0
-        ? lerpDouble(3.6, -1.6, moveUp)!
-        : lerpDouble(-1.6, -1.8, dock)!;
+        ? lerpDouble(3.6, -2.0, moveUp)!
+        : lerpDouble(-2.0, -1.4, dock)!;
 
     final colorBlend = (dock / 0.55).clamp(0.0, 1.0);
     final titleColor = Color.lerp(
@@ -927,6 +971,8 @@ class _HomeHeroOverlay extends StatelessWidget {
       wght: titleWght,
       wdth: titleWdth,
       rond: titleRond,
+      slnt: titleSlnt,
+      opsz: titleOpsz,
       height: 1.0,
       letterSpacing: titleLetterSpacing,
       color: titleColor,
@@ -982,6 +1028,27 @@ class _HomeHeroOverlay extends StatelessWidget {
                       stops: [0.0, 0.52, 1.0],
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+
+        // Top-left Website button (opens excelmec.org); fades out cleanly as
+        // the Excel 2026 logo glides into this exact spot when docking over Reels.
+        if (dock < 0.6)
+          Positioned(
+            left: ExcelSpacing.pageMargin,
+            top: topPadding + 10 - (1.0 - actionsIn) * 12.0,
+            child: IgnorePointer(
+              ignoring: dock > 0.35,
+              child: Opacity(
+                opacity: actionsIn * (1.0 - dock / 0.55).clamp(0.0, 1.0),
+                child: _MiniFrostedIconButton(
+                  icon: HugeIcons.strokeRoundedGlobe02,
+                  surfaceColor: actionSurface,
+                  borderColor: actionBorder,
+                  iconColor: actionIconColor,
+                  onTap: () => launchUrl(Uri.parse('https://excelmec.org')),
                 ),
               ),
             ),
@@ -1424,11 +1491,16 @@ class _MiniFrostedIconButton extends StatelessWidget {
 }
 
 /// Instagram-story-style horizontal row of scheduled upcoming events, sorted
-/// chronologically. Shown only on the centered-logo Home landing view.
+/// chronologically with finished events moved to the end (like watched stories).
+/// Starred/registered events get an Instagram-style green ring.
 class _UpcomingStoriesRow extends StatelessWidget {
   final List<EventModel> events;
+  final Set<int> starredIds;
 
-  const _UpcomingStoriesRow({required this.events});
+  const _UpcomingStoriesRow({
+    required this.events,
+    this.starredIds = const {},
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1446,10 +1518,49 @@ class _UpcomingStoriesRow extends StatelessWidget {
         itemBuilder: (context, index) {
           final event = events[index];
           final diff = event.datetime.difference(now);
-          final isLive = diff.inMinutes <= 90 && diff.inMinutes >= -180;
+          final isFinished = diff.inMinutes < -180;
+          final isLive = !isFinished && diff.inMinutes <= 90;
+          final isStarred = starredIds.contains(event.id);
           final shortLabel = event.name.length > 10
               ? '${event.name.substring(0, 9).trimRight()}…'
               : event.name;
+
+          final Gradient ringGradient;
+          if (isFinished) {
+            ringGradient = LinearGradient(
+              colors: [
+                scheme.onSurfaceVariant.withValues(alpha: 0.28),
+                scheme.onSurfaceVariant.withValues(alpha: 0.20),
+              ],
+            );
+          } else if (isStarred) {
+            ringGradient = const LinearGradient(
+              colors: [
+                Color(0xFF22C55E),
+                Color(0xFF16A34A),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            );
+          } else if (isLive) {
+            ringGradient = const LinearGradient(
+              colors: [
+                ExcelColors.brandCoral,
+                ExcelColors.brandMagenta,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            );
+          } else {
+            ringGradient = LinearGradient(
+              colors: [
+                scheme.primary.withValues(alpha: 0.72),
+                ExcelColors.brandCoral.withValues(alpha: 0.55),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            );
+          }
 
           return GestureDetector(
             onTap: () {
@@ -1474,23 +1585,7 @@ class _UpcomingStoriesRow extends StatelessWidget {
                         padding: const EdgeInsets.all(2.4),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: isLive
-                              ? const LinearGradient(
-                                  colors: [
-                                    ExcelColors.brandCoral,
-                                    ExcelColors.brandMagenta,
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                )
-                              : LinearGradient(
-                                  colors: [
-                                    scheme.primary.withValues(alpha: 0.72),
-                                    ExcelColors.brandCoral.withValues(alpha: 0.55),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
+                          gradient: ringGradient,
                         ),
                         child: Container(
                           padding: const EdgeInsets.all(2),
@@ -1499,24 +1594,27 @@ class _UpcomingStoriesRow extends StatelessWidget {
                             color: scheme.surface,
                           ),
                           child: ClipOval(
-                            child: event.icon.startsWith('assets/')
-                                ? Image.asset(
-                                    event.icon,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 160,
-                                  )
-                                : event.icon.isNotEmpty
-                                    ? Image.network(
-                                        event.icon,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            _StoryMonogram(name: event.name),
-                                      )
-                                    : _StoryMonogram(name: event.name),
+                            child: Opacity(
+                              opacity: isFinished ? 0.54 : 1.0,
+                              child: event.icon.startsWith('assets/')
+                                  ? Image.asset(
+                                      event.icon,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 160,
+                                    )
+                                  : event.icon.isNotEmpty
+                                      ? Image.network(
+                                          event.icon,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              _StoryMonogram(name: event.name),
+                                        )
+                                      : _StoryMonogram(name: event.name),
+                            ),
                           ),
                         ),
                       ),
-                      if (isLive || index == 0)
+                      if (isLive || (!isFinished && index == 0))
                         Positioned(
                           bottom: -4,
                           child: Container(
@@ -1525,7 +1623,9 @@ class _UpcomingStoriesRow extends StatelessWidget {
                               vertical: 1.5,
                             ),
                             decoration: BoxDecoration(
-                              color: ExcelColors.brandCoral,
+                              color: isStarred
+                                  ? const Color(0xFF16A34A)
+                                  : ExcelColors.brandCoral,
                               borderRadius: ExcelRadius.pill,
                               border: Border.all(
                                 color: scheme.surface,
@@ -1553,7 +1653,9 @@ class _UpcomingStoriesRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: ExcelTypography.labelSm(
-                      color: scheme.onSurface.withValues(alpha: 0.88),
+                      color: isFinished
+                          ? scheme.onSurfaceVariant.withValues(alpha: 0.62)
+                          : scheme.onSurface.withValues(alpha: 0.88),
                     ).copyWith(fontSize: 10.5),
                   ),
                 ],
@@ -1698,6 +1800,25 @@ List<EventModel> _debugPreviewUpcomingEvents() {
       eventHead1Id: null,
       eventHead1: null,
       isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    // Finished sample event (renders at the end with muted watched-story ring)
+    EventModel(
+      id: 107,
+      name: 'Inaugural',
+      icon: 'assets/images/bts.png',
+      eventType: 'talk',
+      category: 'General',
+      venue: 'Main Auditorium, MEC',
+      needRegistration: false,
+      day: 1,
+      datetime: now.subtract(const Duration(hours: 5)),
+      prizeMoney: null,
+      about: 'Opening ceremony of Excel 2026.',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
       eventHead2Id: null,
       eventHead2: null,
     ),
