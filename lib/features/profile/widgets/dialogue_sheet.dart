@@ -1,10 +1,11 @@
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-
-// TODO : Actually liquid glass
 
 class DialogueSheet extends StatelessWidget {
-  DialogueSheet({
+  const DialogueSheet({
     super.key,
     required this.title,
     required this.description,
@@ -18,97 +19,113 @@ class DialogueSheet extends StatelessWidget {
   final String description;
   final String primaryActionText;
   final String secondaryActionText;
-
   final VoidCallback onPrimaryAction;
   final VoidCallback onSecondaryAction;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
-      padding: const EdgeInsets.fromLTRB(20.0, 10.0, 20.0, 20.0),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20.0),
-        gradient: LinearGradient(
-          // use 0x33 according to figma design
-          colors: [Color(0xDD651F00), Color(0xDD000000)],
-          begin: Alignment.bottomLeft,
-          end: Alignment.topRight,
-        ),
+    final scheme = context.excelColors;
+    final surfaces = context.excelSurfaces;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        ExcelSpacing.pageMargin,
+        0,
+        ExcelSpacing.pageMargin,
+        bottomPad + ExcelSpacing.md,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 10.0,
-        children: [
-          Divider(
-            color: Colors.white,
-            thickness: 5.0,
-            indent: MediaQuery.of(context).size.width * 0.3,
-            endIndent: MediaQuery.of(context).size.width * 0.3,
-            radius: BorderRadius.circular(2e5),
-          ),
-          Text(
-            title,
-            style: GoogleFonts.mulish(
-              fontSize: 20.0,
-              fontWeight: FontWeight.w700,
+      child: FrostedGlassContainer(
+        borderRadius: BorderRadius.circular(32),
+        blurSigma: 40,
+        color: scheme.surface.withValues(alpha: 0.72),
+        borderWidth: 1.0,
+        borderColor: surfaces.glassCardBorder,
+        padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.30),
+                  borderRadius: ExcelRadius.pill,
+                ),
+              ),
             ),
-          ),
-          Text(
-            description,
-            style: GoogleFonts.mulish(
-              fontSize: 18.0,
-              fontWeight: FontWeight.w500,
+            const SizedBox(height: 18),
+            Text(
+              title,
+              style: ExcelTypography.flex(
+                fontSize: 26,
+                wght: 880,
+                wdth: 112,
+                rond: 90,
+                slnt: -4,
+                letterSpacing: -0.6,
+                color: scheme.onSurface,
+              ),
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              Expanded(
-                child: TextButton(
-                  onPressed: onPrimaryAction,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    backgroundColor: Colors.black,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18.0),
-                    ),
-                  ),
-                  child: Text(
-                    primaryActionText,
-                    style: GoogleFonts.mulish(
-                      fontSize: 20.0,
-                      fontWeight: FontWeight.w500,
+            const SizedBox(height: 8),
+            Text(
+              description,
+              style: ExcelTypography.bodyMd(
+                color: scheme.onSurfaceVariant,
+              ).copyWith(height: 1.48),
+            ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: Material(
+                    color: scheme.onSurface.withValues(alpha: 0.08),
+                    borderRadius: ExcelRadius.pill,
+                    child: InkWell(
+                      borderRadius: ExcelRadius.pill,
+                      onTap: onSecondaryAction,
+                      child: SizedBox(
+                        height: 52,
+                        child: Center(
+                          child: Text(
+                            secondaryActionText,
+                            style: ExcelTypography.labelLg(
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 20.0),
-              Expanded(
-                child: TextButton(
-                  onPressed: onSecondaryAction,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.black,
-                    backgroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18.0),
-                    ),
-                  ),
-                  child: Text(
-                    secondaryActionText,
-                    style: GoogleFonts.mulish(
-                      fontSize: 20.0,
-                      fontWeight: FontWeight.w500,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Material(
+                    color: scheme.primary,
+                    borderRadius: ExcelRadius.pill,
+                    child: InkWell(
+                      borderRadius: ExcelRadius.pill,
+                      onTap: onPrimaryAction,
+                      child: SizedBox(
+                        height: 52,
+                        child: Center(
+                          child: Text(
+                            primaryActionText,
+                            style: ExcelTypography.labelLg(
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -7,7 +7,6 @@ import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/navigation/main_navigation_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
-import 'package:excelapp2025/features/splash/splash_screen.dart';
 import 'package:excelapp2025/features/welcome/view/welcome_screen.dart';
 import 'package:excelapp2025/firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -43,9 +42,10 @@ class MyApp extends StatelessWidget {
         theme: ExcelTheme.light(),
         darkTheme: ExcelTheme.dark(),
         themeMode: ThemeMode.light,
-        initialRoute: '/',
+        // Skip redundant 2.2s splash spinner -> launch directly into Onboarding!
+        initialRoute: '/welcome',
         routes: {
-          '/': (context) => const SplashScreen(),
+          '/': (context) => const WelcomeScreen(),
           '/welcome': (context) => const WelcomeScreen(),
           '/home': (context) => const MainNavigationScreen(),
           '/notifications': (context) => const NotificationsScreen(),

@@ -4,7 +4,6 @@ import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
-import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_bloc.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_event.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_state.dart';
@@ -12,6 +11,7 @@ import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.
 import 'package:excelapp2025/features/calendar/data/repository/calendar_repo.dart';
 import 'package:excelapp2025/features/calendar/widgets/calendar_card.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
+import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/home/view/home_content.dart'
     show debugPreviewUpcomingEvents;
 import 'package:flutter/foundation.dart';
@@ -320,95 +320,167 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                 Padding(
                                   padding:
                                       EdgeInsets.symmetric(horizontal: hMargin),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: ExcelRadius.pill,
-                                      border: Border.all(
-                                        color: Colors.black.withValues(
-                                          alpha: lerpDouble(0.08, 0.12, t)!,
-                                        ),
-                                        width: 0.8,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: lerpDouble(0.04, 0.10, t)!,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: ExcelRadius.pill,
+                                            border: Border.all(
+                                              color: Colors.black.withValues(
+                                                alpha:
+                                                    lerpDouble(0.08, 0.12, t)!,
+                                              ),
+                                              width: 0.8,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: lerpDouble(
+                                                      0.04, 0.10, t)!,
+                                                ),
+                                                blurRadius:
+                                                    lerpDouble(10.0, 18.0, t)!,
+                                                offset: Offset(
+                                                  0,
+                                                  lerpDouble(3.0, 6.0, t)!,
+                                                ),
+                                                spreadRadius: -4,
+                                              ),
+                                            ],
                                           ),
-                                          blurRadius:
-                                              lerpDouble(10.0, 18.0, t)!,
-                                          offset: Offset(
-                                            0,
-                                            lerpDouble(3.0, 6.0, t)!,
+                                          child: Container(
+                                            height: barHeight,
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: hPad,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              borderRadius: ExcelRadius.pill,
+                                              color: const Color(0xFFEBE4EE)
+                                                  .withValues(
+                                                alpha: lerpDouble(
+                                                    0.90, 0.94, t)!,
+                                              ),
+                                              border: Border.all(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.92),
+                                                width: 1.0,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Transform.rotate(
+                                                  angle: -0.08,
+                                                  child: HugeIcon(
+                                                    icon: HugeIcons
+                                                        .strokeRoundedSearch01,
+                                                    color: scheme.primary,
+                                                    size: iconSize,
+                                                    strokeWidth: 2.8,
+                                                  ),
+                                                ),
+                                                SizedBox(width: gap),
+                                                Expanded(
+                                                  child: TextField(
+                                                    controller:
+                                                        _searchController,
+                                                    focusNode: _searchFocusNode,
+                                                    style: ExcelTypography.flex(
+                                                      fontSize: fontSize,
+                                                      wght: 620,
+                                                      wdth: 104,
+                                                      rond: 80,
+                                                      color: scheme.onSurface,
+                                                    ),
+                                                    decoration: InputDecoration(
+                                                      hintText:
+                                                          'Search schedule…',
+                                                      hintStyle:
+                                                          ExcelTypography.flex(
+                                                        fontSize: fontSize,
+                                                        wght: 540,
+                                                        wdth: 102,
+                                                        rond: 80,
+                                                        color: scheme
+                                                            .onSurfaceVariant
+                                                            .withValues(
+                                                                alpha: 0.72),
+                                                      ),
+                                                      border: InputBorder.none,
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.zero,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (_searchController
+                                                    .text.isNotEmpty)
+                                                  GestureDetector(
+                                                    onTap: () =>
+                                                        _searchController
+                                                            .clear(),
+                                                    child: Icon(
+                                                      Icons.close_rounded,
+                                                      size: closeSize,
+                                                      color: scheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
                                           ),
-                                          spreadRadius: -4,
                                         ),
-                                      ],
-                                    ),
-                                    child: FrostedGlassContainer(
-                                      height: barHeight,
-                                      borderRadius: ExcelRadius.pill,
-                                      blurSigma: 28,
-                                      color: const Color(0xFFEBE4EE).withValues(
-                                        alpha: lerpDouble(0.84, 0.90, t)!,
                                       ),
-                                      borderWidth: 1.0,
-                                      borderColor:
-                                          Colors.white.withValues(alpha: 0.92),
-                                      padding:
-                                          EdgeInsets.symmetric(horizontal: hPad),
-                                      child: Row(
-                                        children: [
-                                          Transform.rotate(
-                                            angle: -0.08,
+                                      const SizedBox(width: 8),
+                                      GestureDetector(
+                                        onTap: () {
+                                          showModalBottomSheet<dynamic>(
+                                            isScrollControlled: true,
+                                            useRootNavigator: true,
+                                            backgroundColor: Colors.transparent,
+                                            barrierColor: Colors.black
+                                                .withValues(alpha: 0.16),
+                                            shape: const RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.only(
+                                                topLeft: Radius.circular(32),
+                                                topRight: Radius.circular(32),
+                                              ),
+                                            ),
+                                            context: context,
+                                            builder: notificationsModal,
+                                            isDismissible: true,
+                                          );
+                                        },
+                                        child: Container(
+                                          width: barHeight,
+                                          height: barHeight,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: const Color(0xFFEBE4EE)
+                                                .withValues(
+                                              alpha:
+                                                  lerpDouble(0.90, 0.94, t)!,
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.black.withValues(
+                                                alpha:
+                                                    lerpDouble(0.08, 0.12, t)!,
+                                              ),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Center(
                                             child: HugeIcon(
                                               icon: HugeIcons
-                                                  .strokeRoundedSearch01,
-                                              color: scheme.primary,
-                                              size: iconSize,
-                                              strokeWidth: 2.8,
+                                                  .strokeRoundedNotification02,
+                                              color: scheme.onSurface,
+                                              size: iconSize - 2,
+                                              strokeWidth: 2,
                                             ),
                                           ),
-                                          SizedBox(width: gap),
-                                          Expanded(
-                                            child: TextField(
-                                              controller: _searchController,
-                                              focusNode: _searchFocusNode,
-                                              style: ExcelTypography.flex(
-                                                fontSize: fontSize,
-                                                wght: 620,
-                                                wdth: 104,
-                                                rond: 80,
-                                                color: scheme.onSurface,
-                                              ),
-                                              decoration: InputDecoration(
-                                                hintText: 'Search schedule…',
-                                                hintStyle: ExcelTypography.flex(
-                                                  fontSize: fontSize,
-                                                  wght: 540,
-                                                  wdth: 102,
-                                                  rond: 80,
-                                                  color: scheme.onSurfaceVariant
-                                                      .withValues(alpha: 0.72),
-                                                ),
-                                                border: InputBorder.none,
-                                                isDense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                              ),
-                                            ),
-                                          ),
-                                          if (_searchController.text.isNotEmpty)
-                                            GestureDetector(
-                                              onTap: () =>
-                                                  _searchController.clear(),
-                                              child: Icon(
-                                                Icons.close_rounded,
-                                                size: closeSize,
-                                                color: scheme.onSurfaceVariant,
-                                              ),
-                                            ),
-                                        ],
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -465,24 +537,27 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                 width: 0.8,
                               ),
                             ),
-                            child: FrostedGlassContainer(
+                            child: Container(
                               height: 44,
                               width: double.infinity,
-                              borderRadius: ExcelRadius.pill,
-                              blurSigma: 32,
-                              color: const Color(0xFFDDD4E2)
-                                  .withValues(alpha: 0.80),
-                              borderWidth: 1.0,
-                              borderColor: Colors.white.withValues(alpha: 0.90),
                               padding: const EdgeInsets.all(3),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 6),
-                                  spreadRadius: -4,
+                              decoration: BoxDecoration(
+                                borderRadius: ExcelRadius.pill,
+                                color: const Color(0xFFDDD4E2)
+                                    .withValues(alpha: 0.90),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.90),
+                                  width: 1.0,
                                 ),
-                              ],
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.08),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 6),
+                                    spreadRadius: -4,
+                                  ),
+                                ],
+                              ),
                               child: LayoutBuilder(
                                 builder: (context, constraints) {
                                   final totalTabs = days.length + 1;
@@ -671,7 +746,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   }) {
     final scheme = context.excelColors;
 
-    if (state is CalendarLoading) {
+    if (state is CalendarLoading && events.isEmpty) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),

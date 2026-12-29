@@ -35,6 +35,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       vsync: this,
       duration: const Duration(milliseconds: 620),
     )..forward();
+
+    // Staggered idle pre-warming: mounts Explore, Schedule, and You cleanly
+    // one tab at a time after Home settles so the FIRST tap on any tab slides
+    // instantly with zero cold-build hang (even on low-end Android devices!).
+    Future.delayed(const Duration(milliseconds: 700), () {
+      if (mounted && !_visitedTabs.contains(1)) {
+        setState(() => _visitedTabs.add(1));
+      }
+    });
+    Future.delayed(const Duration(milliseconds: 1150), () {
+      if (mounted && !_visitedTabs.contains(2)) {
+        setState(() => _visitedTabs.add(2));
+      }
+    });
+    Future.delayed(const Duration(milliseconds: 1550), () {
+      if (mounted && !_visitedTabs.contains(3)) {
+        setState(() => _visitedTabs.add(3));
+      }
+    });
   }
 
   @override
@@ -50,13 +69,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
     }
     switch (index) {
       case 0:
-        return const HomeContent();
+        return const RepaintBoundary(child: HomeContent());
       case 1:
-        return const DiscoverScreen();
+        return const RepaintBoundary(child: DiscoverScreen());
       case 2:
-        return const CalendarScreen();
+        return const RepaintBoundary(child: CalendarScreen());
       case 3:
-        return const ProfileScreen();
+        return const RepaintBoundary(child: ProfileScreen());
       default:
         return const SizedBox.shrink();
     }

@@ -1,5 +1,5 @@
 name: excelapp2025
-description: "Excel 2025 Official App."
+description: "Excel 2026 Official App."
 
 publish_to: 'none'
 
@@ -51,5 +51,5 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/logos/logo2025.png"
-  adaptive_icon_background: "F7B83F"
+  image_path: "assets/logos/excel_2026_emblem_hd.png"
+  adaptive_icon_background: "#14121A"

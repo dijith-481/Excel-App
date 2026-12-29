@@ -76,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
           stops: [0.0, 0.1816, 0.4087, 0.6538, 0.8706, 1.0],
         ).createShader(bounds),
         child: Text(
-          'EXCEL 2025',
+          'EXCEL 2026',
           style: GoogleFonts.montserrat(
             fontWeight: FontWeight.w300,
             fontSize: 27,

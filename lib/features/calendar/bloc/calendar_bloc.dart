@@ -1,8 +1,8 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_event.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_state.dart';
-import 'package:excelapp2025/features/calendar/data/repository/calendar_repo.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
+import 'package:excelapp2025/features/calendar/data/repository/calendar_repo.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
   final CalendarRepo calendarRepo;
@@ -17,28 +17,54 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
     LoadCalendarEventsEvent event,
     Emitter<CalendarState> emit,
   ) async {
-    emit(CalendarLoading());
-    try {
-      _allEvents = await calendarRepo.fetchAllEvents();
+    // 1. Stale-while-revalidate: emit cached schedule INSTANTLY (no spinner flash!)
+    final cached = await calendarRepo.getCachedEvents();
+    final hasCache = cached != null && cached.isNotEmpty;
+    if (hasCache) {
+      _allEvents = cached;
       final availableDates = _getAvailableDates();
       final initialDate = availableDates.isNotEmpty
           ? availableDates.first
           : DateTime.now();
-      final events = _filterEventsByDate(initialDate);
       emit(
         CalendarLoaded(
-          events: events,
+          events: _filterEventsByDate(initialDate),
           selectedDate: initialDate,
           availableDates: availableDates,
         ),
       );
-    } catch (e) {
+      if (!calendarRepo.isCacheStale()) return;
+    } else {
+      emit(CalendarLoading());
+    }
+
+    // 2. Silently revalidate from network in the background
+    try {
+      _allEvents = await calendarRepo.fetchAllEvents();
+      final availableDates = _getAvailableDates();
+      final selectedDate = (state is CalendarLoaded)
+          ? (state as CalendarLoaded).selectedDate
+          : (availableDates.isNotEmpty ? availableDates.first : DateTime.now());
+      final initialDate = availableDates.contains(selectedDate)
+          ? selectedDate
+          : (availableDates.isNotEmpty ? availableDates.first : selectedDate);
       emit(
-        CalendarError(
-          message:
-              'Failed to load calendar. Please check your connection and try again.',
+        CalendarLoaded(
+          events: _filterEventsByDate(initialDate),
+          selectedDate: initialDate,
+          availableDates: availableDates,
         ),
       );
+    } catch (_) {
+      // Keep showing stale cached schedule when offline!
+      if (!hasCache) {
+        emit(
+          CalendarError(
+            message:
+                'Failed to load calendar. Please check your connection and try again.',
+          ),
+        );
+      }
     }
   }
 
