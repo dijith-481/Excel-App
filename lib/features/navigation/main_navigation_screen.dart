@@ -165,7 +165,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                       return;
                     }
                     if ((index == 1 && state.navBarIndex == 1) ||
-                        (index == 2 && state.navBarIndex == 2)) {
+                        (index == 2 && state.navBarIndex == 2) ||
+                        (index == 3 && state.navBarIndex == 3)) {
                       context.read<IndexCubit>().requestExploreSearchFocus();
                       return;
                     }
@@ -225,21 +226,30 @@ class _FloatingFrostedNavDock extends StatelessWidget {
     final surfaces = context.excelSurfaces;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final navBg = monochrome
         ? Colors.black.withValues(alpha: 0.56)
-        : const Color(0xFFDDD4E2).withValues(alpha: 0.72);
+        : (isDark
+            ? const Color(0xFF201F26).withValues(alpha: 0.78)
+            : const Color(0xFFDDD4E2).withValues(alpha: 0.72));
     final navBorderColor = monochrome
         ? Colors.white.withValues(alpha: 0.24)
-        : Colors.white.withValues(alpha: 0.88);
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.white.withValues(alpha: 0.88));
     final activePill = monochrome
         ? Colors.white.withValues(alpha: 0.24)
-        : Colors.white.withValues(alpha: 0.92);
+        : (isDark
+            ? scheme.primary.withValues(alpha: 0.22)
+            : Colors.white.withValues(alpha: 0.92));
     final activeContent = monochrome
         ? Colors.white
         : scheme.primary;
     final inactiveContent = monochrome
         ? Colors.white.withValues(alpha: 0.72)
-        : const Color(0xFF4F3E43);
+        : (isDark
+            ? scheme.onSurfaceVariant
+            : const Color(0xFF4F3E43));
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -261,7 +271,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                 bottomPadding + ExcelSpacing.md,
               ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   // Sleeker liquid-glass 4-tab frosted pill (52px) with crisp rim light
                   Expanded(
@@ -365,18 +375,18 @@ class _FloatingFrostedNavDock extends StatelessWidget {
 
                   const SizedBox(width: 12),
 
-                  // Bigger solid opaque primary circle (68px) with white monochrome Excel logo
+                  // Slightly larger solid primary circle (76px) with white monochrome Excel logo
                   Container(
                     key: excelButtonKey,
-                    width: 68,
-                    height: 68,
+                    width: 76,
+                    height: 76,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: scheme.primary,
                       boxShadow: [
                         BoxShadow(
                           color: scheme.primary.withValues(alpha: 0.28),
-                          blurRadius: 20,
+                          blurRadius: 22,
                           offset: const Offset(0, 8),
                           spreadRadius: -2,
                         ),
@@ -390,7 +400,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                         customBorder: const CircleBorder(),
                         splashColor: Colors.white.withValues(alpha: 0.20),
                         child: const Center(
-                          child: _ExcelMiniMarkWhite(size: 40),
+                          child: _ExcelMiniMarkWhite(size: 44),
                         ),
                       ),
                     ),
@@ -564,12 +574,11 @@ class _NavDuotoneGlyph extends StatelessWidget {
 </svg>''';
 
       case _NavIconKind.explore:
-        // Solid filled Instagram-style compass with crisp white diamond cutout
+        // Solid filled Instagram-style compass with true transparent diamond cutout (evenodd)
         if (filled) {
           return '''
 <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <circle cx="12" cy="12" r="9.6" fill="$h"/>
-  <path d="M16.4 7.6L14.2 14.2L7.6 16.4L9.8 9.8L16.4 7.6Z" fill="white"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2.4A9.6 9.6 0 1 0 12 21.6A9.6 9.6 0 1 0 12 2.4ZM16.4 7.6L14.2 14.2L7.6 16.4L9.8 9.8Z" fill="$h"/>
   <circle cx="12" cy="12" r="1.35" fill="$h"/>
 </svg>''';
         }
@@ -581,16 +590,10 @@ class _NavDuotoneGlyph extends StatelessWidget {
 
       case _NavIconKind.schedule:
         if (filled) {
-          // Solid filled rounded Calendar with crisp white date dots & top bar
+          // Solid filled rounded Calendar with true transparent bar & dot cutouts (evenodd)
           return '''
 <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M7 2.8C7.55 2.8 8 3.25 8 3.8V5H16V3.8C16 3.25 16.45 2.8 17 2.8C17.55 2.8 18 3.25 18 3.8V5.1C20.02 5.42 21.5 7.16 21.5 9.25V17.4C21.5 19.66 19.66 21.5 17.4 21.5H6.6C4.34 21.5 2.5 19.66 2.5 17.4V9.25C2.5 7.16 3.98 5.42 6 5.1V3.8C6 3.25 6.45 2.8 7 2.8Z" fill="$h"/>
-  <rect x="4.5" y="9.2" width="15" height="1.5" rx="0.75" fill="white" fill-opacity="0.85"/>
-  <circle cx="8.5" cy="14" r="1.25" fill="white"/>
-  <circle cx="12" cy="14" r="1.25" fill="white"/>
-  <circle cx="15.5" cy="14" r="1.25" fill="white"/>
-  <circle cx="8.5" cy="17.5" r="1.25" fill="white"/>
-  <circle cx="12" cy="17.5" r="1.25" fill="white"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M7 2.8C7.55 2.8 8 3.25 8 3.8V5H16V3.8C16 3.25 16.45 2.8 17 2.8C17.55 2.8 18 3.25 18 3.8V5.1C20.02 5.42 21.5 7.16 21.5 9.25V17.4C21.5 19.66 19.66 21.5 17.4 21.5H6.6C4.34 21.5 2.5 19.66 2.5 17.4V9.25C2.5 7.16 3.98 5.42 6 5.1V3.8C6 3.25 6.45 2.8 7 2.8ZM5.25 9.2H18.75A0.75 0.75 0 0 1 18.75 10.7H5.25A0.75 0.75 0 0 1 5.25 9.2ZM8.5 12.75A1.25 1.25 0 1 0 8.5 15.25A1.25 1.25 0 1 0 8.5 12.75ZM12 12.75A1.25 1.25 0 1 0 12 15.25A1.25 1.25 0 1 0 12 12.75ZM15.5 12.75A1.25 1.25 0 1 0 15.5 15.25A1.25 1.25 0 1 0 15.5 12.75ZM8.5 16.25A1.25 1.25 0 1 0 8.5 18.75A1.25 1.25 0 1 0 8.5 16.25ZM12 16.25A1.25 1.25 0 1 0 12 18.75A1.25 1.25 0 1 0 12 16.25Z" fill="$h"/>
 </svg>''';
         }
         return '''

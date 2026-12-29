@@ -4,6 +4,9 @@ import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/pull_to_search_indicator.dart';
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_event.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
@@ -15,6 +18,7 @@ import 'package:excelapp2025/features/home/view/notifications/views/notification
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -41,7 +45,10 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   int _mainTabIndex = 0; // 0 = All, 1 = Events, 2 = Competitions
   int _categoryIndex = 0;
   int _lastFocusTick = 0;
+  final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
   double _lastScrollOffset = 0.0;
+  bool _pullSearchArmed = false;
+  DateTime? _pullSearchFocusedAt;
   // 0.0 (expanded) -> 1.0 (compact), driven 1:1 by scroll pixels with zero full-page rebuild!
   final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
   // Virtualized FLIP position memory: only tracks the ~6-10 visible cards
@@ -129,22 +136,46 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   List<EventModel> _fuzzyFilter(List<EventModel> source, String rawQuery) {
     final q = rawQuery.trim().toLowerCase();
     if (q.isEmpty) return source;
+    final tokenSplitter = RegExp(r'[\s_\-]+');
 
     final scored = <(EventModel, int)>[];
     for (final e in source) {
-      final corpus =
-          '${e.name} ${e.about} ${e.category} ${e.eventType} ${e.venue}'
-              .toLowerCase();
-      if (corpus.contains(q)) {
-        scored.add((e, 100));
-        continue;
+      final name = e.name.toLowerCase().trim();
+      final nameTokens = name.split(tokenSplitter);
+      final meta = '${e.category} ${e.eventType} ${e.venue}'
+          .toLowerCase()
+          .replaceAll('_', ' ');
+      final about = e.about.toLowerCase();
+
+      int score = 0;
+      if (name == q) {
+        score = 1000;
+      } else if (name.startsWith(q)) {
+        score = 900;
+      } else if (nameTokens.any((t) => t.startsWith(q))) {
+        score = 820;
+      } else if (name.contains(q)) {
+        score = 740;
+      } else if (meta.contains(q)) {
+        score = 550;
+      } else if (RegExp(r'\b' + RegExp.escape(q)).hasMatch(about)) {
+        score = 450;
+      } else if (about.contains(q)) {
+        score = 320;
+      } else {
+        final nameFuzzy = partialRatio(q, name);
+        final tokenFuzzy = tokenSetRatio(q, name);
+        final best = nameFuzzy > tokenFuzzy ? nameFuzzy : tokenFuzzy;
+        if (best >= 74) score = 100 + best;
       }
-      final nameScore = partialRatio(q, e.name.toLowerCase());
-      final allScore = tokenSetRatio(q, corpus);
-      final best = nameScore > allScore ? nameScore : allScore;
-      if (best >= 62) scored.add((e, best));
+
+      if (score > 0) scored.add((e, score));
     }
-    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    scored.sort((a, b) {
+      final cmp = b.$2.compareTo(a.$2);
+      if (cmp != 0) return cmp;
+      return a.$1.name.length.compareTo(b.$1.name.length);
+    });
     return scored.map((pair) => pair.$1).toList();
   }
 
@@ -181,6 +212,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
     _searchShrinkT.dispose();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
+    _pullSearchProgress.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -189,14 +221,41 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
     // Only react to the vertical events list itself — ignore nested scrollables!
     if (notification.depth != 0) return false;
 
-    // Immediately dismiss keyboard on first drag frame for silky scroll + IME close
-    if (notification is ScrollStartNotification &&
+    // Dismiss keyboard when scrolling DOWN into the list (not when pulling down
+    // at the top so the `Pull to hide` detent stays cleanly in control!).
+    final recentlyPullFocused = _pullSearchFocusedAt != null &&
+        DateTime.now().difference(_pullSearchFocusedAt!).inMilliseconds < 650;
+    if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null &&
-        _searchFocusNode.hasFocus) {
+        !recentlyPullFocused &&
+        _searchFocusNode.hasFocus &&
+        (notification.scrollDelta ?? 0) > 2 &&
+        notification.metrics.pixels > 0) {
       _searchFocusNode.unfocus();
     }
 
+    if (notification is ScrollEndNotification) {
+      _pullSearchProgress.value = 0.0;
+      _pullSearchArmed = false;
+    }
+
     if (notification is ScrollUpdateNotification) {
+      if (notification.dragDetails != null) {
+        final pull = (-notification.metrics.pixels / 48.0).clamp(0.0, 1.0);
+        if ((pull - _pullSearchProgress.value).abs() > 0.01) {
+          _pullSearchProgress.value = pull;
+        }
+        if (pull >= 1.0) {
+          if (!_pullSearchArmed) {
+            _pullSearchArmed = true;
+            HapticFeedback.selectionClick();
+          }
+        } else if (pull < 0.72 && _pullSearchArmed) {
+          _pullSearchArmed = false;
+        }
+      } else if (_pullSearchProgress.value != 0.0) {
+        _pullSearchProgress.value = 0.0;
+      }
       final offset = notification.metrics.pixels.clamp(0.0, double.infinity);
       final nextT = _searchFocusNode.hasFocus
           ? 0.0
@@ -226,6 +285,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   @override
   Widget build(BuildContext context) {
     final scheme = context.excelColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
@@ -245,7 +305,22 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
       });
     }
 
-    return BlocListener<IndexCubit, IndexState>(
+    final searchActive =
+        _searchFocusNode.hasFocus || _searchController.text.isNotEmpty;
+
+    return BlocSelector<IndexCubit, IndexState, int>(
+      selector: (s) => s.navBarIndex,
+      builder: (context, navBarIndex) => PopScope(
+        canPop: !(navBarIndex == 1 && searchActive),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && navBarIndex == 1 && searchActive) {
+            _searchController.clear();
+            _searchFocusNode.unfocus();
+            _updateFilter();
+            setState(() {});
+          }
+        },
+        child: BlocListener<IndexCubit, IndexState>(
       listenWhen: (prev, curr) =>
           curr.exploreSearchFocusTick != prev.exploreSearchFocusTick,
       listener: (context, state) {
@@ -295,6 +370,11 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                   emptyBottomPad:
                       bottomPad + (isKeyboardOpen ? keyboardBottom + 96 : 0),
                 ),
+              ),
+              PullToSearchIndicator(
+                progress: _pullSearchProgress,
+                topOffset: topPad + 118,
+                isSearchActive: searchActive,
               ),
 
               // Floating top search bar + category chips over a soft fade veil
@@ -376,13 +456,16 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                                         ),
                                         decoration: BoxDecoration(
                                           borderRadius: ExcelRadius.pill,
-                                          color: const Color(0xFFEBE4EE)
+                                          color: (isDark
+                                                  ? const Color(0xFF26242E)
+                                                  : const Color(0xFFEBE4EE))
                                               .withValues(
                                             alpha: lerpDouble(0.90, 0.94, t)!,
                                           ),
                                           border: Border.all(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.92),
+                                            color: Colors.white.withValues(
+                                              alpha: isDark ? 0.12 : 0.92,
+                                            ),
                                             width: 1.0,
                                           ),
                                         ),
@@ -467,7 +550,12 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                                           ),
                                         ),
                                         context: context,
-                                        builder: notificationsModal,
+                                        builder: (sheetCtx) =>
+                                            PredictiveBackWrapper(
+                                          onBack: () =>
+                                              Navigator.of(sheetCtx).pop(),
+                                          child: notificationsModal(sheetCtx),
+                                        ),
                                         isDismissible: true,
                                       );
                                     },
@@ -476,12 +564,17 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                                       height: barHeight,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: const Color(0xFFEBE4EE)
+                                        color: (isDark
+                                                ? const Color(0xFF26242E)
+                                                : const Color(0xFFEBE4EE))
                                             .withValues(
                                           alpha: lerpDouble(0.90, 0.94, t)!,
                                         ),
                                         border: Border.all(
-                                          color: Colors.black.withValues(
+                                          color: (isDark
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                              .withValues(
                                             alpha: lerpDouble(0.08, 0.12, t)!,
                                           ),
                                           width: 0.8,
@@ -546,7 +639,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                     bottom: isKeyboardOpen
                         ? keyboardBottom + 8
                         : (isNavBarVisible
-                            ? bottomPad + ExcelSpacing.md + 74
+                            ? bottomPad + ExcelSpacing.md + 58
                             : bottomPad + ExcelSpacing.md),
                     child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -554,11 +647,11 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
                       curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                      margin: EdgeInsets.symmetric(
-                        horizontal: isKeyboardOpen
+                      margin: EdgeInsets.only(
+                        left: ExcelSpacing.pageMargin,
+                        right: (isKeyboardOpen || !isNavBarVisible)
                             ? ExcelSpacing.pageMargin
-                            : ((MediaQuery.sizeOf(context).width - 324) / 2)
-                                .clamp(ExcelSpacing.pageMargin, 80.0),
+                            : ExcelSpacing.pageMargin + 88.0,
                       ),
                       decoration: BoxDecoration(
                         borderRadius: ExcelRadius.pill,
@@ -573,9 +666,13 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
                           borderRadius: ExcelRadius.pill,
-                          color: const Color(0xFFDDD4E2).withValues(alpha: 0.90),
+                          color: (isDark
+                                  ? const Color(0xFF2A2931)
+                                  : const Color(0xFFDDD4E2))
+                              .withValues(alpha: 0.90),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.90),
+                            color: Colors.white
+                                .withValues(alpha: isDark ? 0.12 : 0.90),
                             width: 1.0,
                           ),
                           boxShadow: [
@@ -600,7 +697,28 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                             }
                             final activeWidth = flexes[_mainTabIndex] * unit;
 
-                            return Stack(
+                            void selectByX(double dx) {
+                              final u = constraints.maxWidth / totalFlex;
+                              final next = dx < 2 * u
+                                  ? 0
+                                  : (dx < 5 * u ? 1 : 2);
+                              if (next != _mainTabIndex) {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _mainTabIndex = next;
+                                  _categoryIndex = 0;
+                                });
+                                _updateFilter();
+                              }
+                            }
+
+                            return GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onHorizontalDragStart: (d) =>
+                                  selectByX(d.localPosition.dx),
+                              onHorizontalDragUpdate: (d) =>
+                                  selectByX(d.localPosition.dx),
+                              child: Stack(
                               children: [
                                 AnimatedPositioned(
                                   duration: const Duration(milliseconds: 260),
@@ -626,6 +744,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                                   ),
                                 ),
                               ],
+                            ),
                             );
                           },
                         ),
@@ -651,6 +770,8 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
           ),
         ),
       ),
+      ),
+    ),
     );
   }
 
@@ -716,7 +837,10 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                 decoration: BoxDecoration(
                   color: isSelected
                       ? scheme.primary
-                      : const Color(0xFFE7DFEC).withValues(alpha: 0.90),
+                      : (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2A2931)
+                          : const Color(0xFFE7DFEC))
+                          .withValues(alpha: 0.90),
                   borderRadius: ExcelRadius.pill,
                   border: Border.all(
                     color: isSelected
@@ -731,7 +855,9 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                     children: [
                       if (isLikedChip) ...[
                         Icon(
-                          Icons.favorite_rounded,
+                          isSelected
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
                           size: 12,
                           color: isSelected ? Colors.white : scheme.onSurface,
                         ),
@@ -739,7 +865,9 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                       ],
                       if (isRegisteredChip) ...[
                         Icon(
-                          Icons.check_circle_rounded,
+                          isSelected
+                              ? Icons.check_circle_rounded
+                              : Icons.check_circle_outline_rounded,
                           size: 12,
                           color: isSelected ? Colors.white : scheme.onSurface,
                         ),
@@ -801,8 +929,9 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
         if (state is DiscoverLoading) {
           return Center(
             key: const ValueKey('loading'),
-            child: CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+            child: ExcelMonochromeLoader(
+              size: 68,
+              color: scheme.primary,
             ),
           );
         }
@@ -924,7 +1053,27 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
             DateTime.now().difference(_lastFilterChangeAt).inMilliseconds < 420 &&
             _filterGeneration > 1;
 
-        return NotificationListener<ScrollNotification>(
+        return Listener(
+          onPointerUp: (_) {
+            if (_pullSearchArmed) {
+              _pullSearchArmed = false;
+              _pullSearchProgress.value = 0.0;
+              final active = _searchFocusNode.hasFocus ||
+                  _searchController.text.isNotEmpty;
+              if (active) {
+                _searchController.clear();
+                _searchFocusNode.unfocus();
+                _updateFilter();
+                setState(() {});
+              } else {
+                _pullSearchFocusedAt = DateTime.now();
+                _searchFocusNode.requestFocus();
+              }
+            } else if (_pullSearchProgress.value != 0.0) {
+              _pullSearchProgress.value = 0.0;
+            }
+          },
+          child: NotificationListener<ScrollNotification>(
           onNotification: _onExploreScroll,
           child: RepaintBoundary(
             child: ListView.builder(
@@ -934,7 +1083,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                 parent: BouncingScrollPhysics(),
               ),
               cacheExtent: 600,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
               padding: EdgeInsets.fromLTRB(
                 ExcelSpacing.pageMargin,
                 topPad,
@@ -965,6 +1114,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
               },
             ),
           ),
+        ),
         );
       },
     );

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/features/home/widgets/developer_credits_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -224,8 +225,10 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
     final current = _legacyLogos[_logoIndex];
     final is2026 = current.isWhite2026;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
+    return PredictiveBackWrapper(
+      onBack: () => Navigator.of(context).pop(),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: _replayFlow,
@@ -508,7 +511,7 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
                 const Spacer(flex: 1),
 
                 // Bottom action row mirrors the main dock: Website + Credits pills on left,
-                // solid WHITE 68x68 close (`×`) circle sitting EXACTLY where the red dock button was!
+                // solid WHITE 76x76 close (`×`) circle sitting EXACTLY where the red dock button was!
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: ExcelSpacing.pageMargin,
@@ -608,8 +611,8 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
                         final closeOpacity = ((t - 0.30) / 0.70).clamp(0.0, 1.0);
 
                         return Container(
-                          width: 68,
-                          height: 68,
+                          width: 76,
+                          height: 76,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: bg,
@@ -638,8 +641,8 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
                                         scale: 1.0 - t * 0.35,
                                         child: Image.asset(
                                           ExcelAssets.logoWhite,
-                                          width: 34,
-                                          height: 34,
+                                          width: 44,
+                                          height: 44,
                                           fit: BoxFit.contain,
                                         ),
                                       ),
@@ -654,7 +657,7 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
                                         child: const Icon(
                                           Icons.close_rounded,
                                           color: Color(0xFF9C1449),
-                                          size: 28,
+                                          size: 32,
                                         ),
                                       ),
                                     ),
@@ -674,6 +677,7 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
           ),
             ),
         ],
+      ),
       ),
       ),
     );

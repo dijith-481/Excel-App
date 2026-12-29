@@ -2,18 +2,20 @@ import 'package:dropdown_search/dropdown_search.dart';
 import 'package:excelapp2025/core/api/routes/api_routes.dart';
 import 'package:excelapp2025/core/api/services/api_service.dart';
 import 'package:excelapp2025/core/api/services/auth_service.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/widgets/dialogue_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
-import '../bloc/profile_bloc.dart';
-
 enum CreateAccMode { CREATE, UPDATE }
-
-//TODO : lot of context calls in async
 
 class CreateAccScreen extends StatefulWidget {
   const CreateAccScreen({super.key, required this.mode});
@@ -27,7 +29,6 @@ class _CreateAccScreenState extends State<CreateAccScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final TextEditingController _firstNameController = TextEditingController();
-  // final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _contactController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _institutionNameController =
@@ -41,778 +42,675 @@ class _CreateAccScreenState extends State<CreateAccScreen> {
   String? _selectedInstitutionType;
   String? _selectedInstitution;
 
-  bool isInitialized = false;
+  bool _isInitialized = false;
+  bool _isSaving = false;
+
+  String _origName = '';
+  String? _origGender;
+  String _origContact = '';
+  String _origInstitutionName = '';
+  String? _origInstitution;
+
+  bool get _hasChanges {
+    return _firstNameController.text.trim() != _origName ||
+        _selectedGender != _origGender ||
+        _contactController.text.trim() != _origContact ||
+        _institutionNameController.text.trim() != _origInstitutionName ||
+        _selectedInstitution != _origInstitution;
+  }
 
   Future<int> updateProfile() async {
-    String token = await AuthService.getToken();
-    dynamic response = await ApiService.post(
+    final token = await AuthService.getToken();
+    final response = await ApiService.post(
       ApiRoutes.profileUpdate,
       baseUrl: ApiService.accountsBaseUrl,
       headers: {
-        "Authorization": "Bearer $token",
-        "Content-Type": "application/json-patch+json",
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json-patch+json',
       },
       body: {
-        "name": _firstNameController.text,
-        "gender": _selectedGender,
-        "mobileNumber": _contactController.text,
-        "institutionName":
-            _selectedInstitution == 'Other' ||
+        'name': _firstNameController.text.trim(),
+        'gender': _selectedGender,
+        'mobileNumber': _contactController.text.trim(),
+        'institutionName': _selectedInstitution == 'Other' ||
                 _selectedInstitutionType == 'Other Institution'
-            ? _institutionNameController.text
-            : _selectedInstitution.toString().split(" ").sublist(1).join(" "),
-        "institutionId": _selectedInstitution.toString().split(" ")[0],
-        "categoryId": "0",
+            ? _institutionNameController.text.trim()
+            : _selectedInstitution.toString().split(' ').sublist(1).join(' '),
+        'institutionId': _selectedInstitution == null
+            ? '0'
+            : _selectedInstitution.toString().split(' ')[0],
+        'categoryId': '0',
       },
     );
-    int statusCode;
-    response['id'] != -1 ? statusCode = 200 : statusCode = 500;
-    return statusCode;
+    return response['id'] != -1 ? 200 : 500;
   }
 
-  //TODO (IMPORTANT): Sometimes image not getting reflected at all
-  // gets uploaded cuz console print new link
-  // but even if uninstall and reinstall app still old image shown ( so likely not caching issue )
+  Future<void> _saveProfile() async {
+    if (!_formKey.currentState!.validate() || _isSaving) return;
+    HapticFeedback.mediumImpact();
+    setState(() => _isSaving = true);
+    try {
+      final code = await updateProfile();
+      if (!mounted) return;
+      if (code == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profile updated!')),
+        );
+        context.read<ProfileBloc>().add(LoadProfileData());
+        Navigator.pop(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to update profile.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().contains('(Status code: 422)')
+                ? 'No changes found to update.'
+                : 'Failed to update profile.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
-  Future<int> _pickAndUploadImage() async {
-    final ImagePicker picker = ImagePicker();
-
-    if (!context.mounted) return -1;
-
-    final XFile? image = await picker.pickImage(source: ImageSource.gallery);
-
-    if (image == null) return -1;
+  Future<void> _pickAndUploadImage() async {
+    final picker = ImagePicker();
+    final image = await picker.pickImage(source: ImageSource.gallery);
+    if (image == null || !mounted) return;
 
     try {
-      var request = http.MultipartRequest(
+      final request = http.MultipartRequest(
         'POST',
         Uri.parse(
           '${ApiService.accountsBaseUrl}${ApiRoutes.profilePictureUpload}',
         ),
       );
-      var multipartFile = await http.MultipartFile.fromPath(
-        'Image',
-        image.path,
-      );
-      request.files.add(multipartFile);
-
-      String token = await AuthService.getToken();
-
+      request.files.add(await http.MultipartFile.fromPath('Image', image.path));
+      final token = await AuthService.getToken();
       request.headers.addAll({
         'accept': 'application/json',
         'Content-Type': 'multipart/form-data',
         'Authorization': 'Bearer $token',
       });
 
-      var streamedResponse = await request.send();
-      var response = await http.Response.fromStream(streamedResponse);
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+      if (!mounted) return;
 
       if (response.statusCode == 200) {
         final currentState = context.read<ProfileBloc>().state;
-        if (currentState is ProfileLoaded) {
+        if (currentState is ProfileLoaded &&
+            currentState.profileModel.picture.startsWith('http')) {
           await NetworkImage(currentState.profileModel.picture).evict();
         }
+        if (!mounted) return;
         context.read<ProfileBloc>().add(LoadProfileData());
-        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profile picture updated successfully!'),
-          ),
+          const SnackBar(content: Text('Profile picture updated!')),
         );
-        return 200;
       } else {
-        // Error from server
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Upload failed: ${response.statusCode}')),
         );
-
-        return response.statusCode;
       }
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('An error occurred')));
-    } finally {
-      return -1;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not upload image.')),
+      );
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
+  void _initInstitutionOptions(ProfileLoaded state) async {
+    final id = state.profileModel.institutionId;
+    _selectedInstitutionType = id >= 2300
+        ? 'School'
+        : id >= 400
+            ? 'College'
+            : null;
+    try {
+      final token = await AuthService.getToken();
+      final headers = ApiService.authHeaders(token);
+
+      final colleges = await ApiService.get(
+        ApiRoutes.collegeList,
+        baseUrl: ApiService.accountsBaseUrl,
+        headers: headers,
+      );
+      if (mounted && colleges is List) {
+        setState(() {
+          collegeOptions =
+              colleges.map((item) => "${item['id']} ${item['name']}").toList();
+          if (_selectedInstitutionType == 'College') {
+            _selectedInstitution = collegeOptions.firstWhere(
+              (inst) => inst.contains(state.profileModel.institutionName),
+              orElse: () => 'Other',
+            );
+            _origInstitution = _selectedInstitution;
+          }
+        });
+      }
+
+      final schools = await ApiService.get(
+        ApiRoutes.schoolList,
+        baseUrl: ApiService.accountsBaseUrl,
+        headers: headers,
+      );
+      if (mounted && schools is List) {
+        setState(() {
+          schoolOptions =
+              schools.map((item) => "${item['id']} ${item['name']}").toList();
+          if (_selectedInstitutionType == 'School') {
+            _selectedInstitution = schoolOptions.firstWhere(
+              (inst) => inst.startsWith(id.toString()),
+              orElse: () => 'Other',
+            );
+            _origInstitution = _selectedInstitution;
+          }
+        });
+      }
+    } catch (_) {
+      // Keep fallback 'Other' option when offline/unauthorized.
+    }
   }
 
   @override
   void dispose() {
     _firstNameController.dispose();
-    // _lastNameController.dispose();
     _contactController.dispose();
     _emailController.dispose();
     _institutionNameController.dispose();
     super.dispose();
   }
 
+  InputDecoration _fieldDecoration({
+    required ColorScheme scheme,
+    required String label,
+    String? hint,
+    IconData? icon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: icon != null
+          ? Icon(icon, size: 20, color: scheme.primary.withValues(alpha: 0.78))
+          : null,
+      labelStyle: ExcelTypography.bodyMd(
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.62),
+      ).copyWith(fontSize: 14.5, fontWeight: FontWeight.w400),
+      floatingLabelStyle: ExcelTypography.labelSm(
+        color: scheme.primary,
+      ).copyWith(fontSize: 12.5, fontWeight: FontWeight.w700),
+      hintStyle: ExcelTypography.bodyMd(
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.42),
+      ).copyWith(fontSize: 14.5, fontWeight: FontWeight.w400),
+      filled: true,
+      fillColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF26242E).withValues(alpha: 0.88)
+          : Colors.white.withValues(alpha: 0.78),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(
+          color: Colors.black.withValues(alpha: 0.14),
+          width: 1.0,
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: scheme.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: scheme.error, width: 1.0),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide(color: scheme.error, width: 1.4),
+      ),
+    );
+  }
+
   Widget _buildInputField({
+    required ColorScheme scheme,
     required TextEditingController controller,
     required String label,
+    String? hint,
     IconData? icon,
     TextInputType keyboardType = TextInputType.text,
     TextCapitalization capitalization = TextCapitalization.none,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // FIX: Always reserve icon space to keep alignment consistent
-          SizedBox(
-            width: 24,
-            child: icon != null
-                ? Icon(icon, color: Colors.white, size: 26)
-                : const SizedBox(),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextFormField(
-              controller: controller,
-              keyboardType: keyboardType,
-              textCapitalization: capitalization,
-              style: const TextStyle(color: Colors.white, fontFamily: 'Mulish'),
-              validator: (value) {
-                if (value == null || value.isEmpty) {
-                  return "Enter $label";
-                }
-                //Phone Specific validation
-                if (label == "Contact" &&
-                    (value.length != 10 ||
-                        !RegExp(r'^[0-9]+$').hasMatch(value))) {
-                  return "Enter valid contact number";
-                }
-                return null;
-              },
-              decoration: InputDecoration(
-                labelText: label,
-                labelStyle: const TextStyle(
-                  color: Colors.white,
-                  fontFamily: 'Mulish',
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Colors.white),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Colors.white),
-                ),
-                errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Colors.white),
-                ),
-                focusedErrorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextFormField(
+        controller: controller,
+        keyboardType: keyboardType,
+        textCapitalization: capitalization,
+        style: ExcelTypography.bodyMd(color: scheme.onSurface)
+            .copyWith(fontWeight: FontWeight.w500),
+        validator: (value) {
+          if (value == null || value.trim().isEmpty) {
+            return 'Enter $label';
+          }
+          if (label == 'Contact' &&
+              (value.trim().length != 10 ||
+                  !RegExp(r'^[0-9]+$').hasMatch(value.trim()))) {
+            return 'Enter a valid 10-digit contact number';
+          }
+          return null;
+        },
+        decoration: _fieldDecoration(
+          scheme: scheme,
+          label: label,
+          hint: hint ?? 'Enter $label',
+          icon: icon,
+        ),
       ),
     );
   }
 
   Widget _buildDropdownField({
-    required String hint,
+    required ColorScheme scheme,
+    required String label,
     required String? value,
     required List<String> items,
     required ValueChanged<String?> onChanged,
+    IconData? icon,
     bool searchable = false,
   }) {
-    return DropdownSearch<String>(
-      selectedItem: value,
-      items: (f, cs) => items,
-      popupProps: PopupProps.menu(
-        fit: FlexFit.loose,
-        showSearchBox: searchable,
-        searchFieldProps: TextFieldProps(
-          style: const TextStyle(color: Colors.white, fontFamily: 'Mulish'),
-          decoration: const InputDecoration(
-            hintText: "Search...",
-            hintStyle: TextStyle(color: Colors.white54),
-            border: OutlineInputBorder(),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: DropdownSearch<String>(
+        selectedItem: value,
+        items: (f, cs) => items,
+        popupProps: PopupProps.menu(
+          fit: FlexFit.loose,
+          showSearchBox: searchable,
+          searchFieldProps: TextFieldProps(
+            autofocus: searchable,
+            style: ExcelTypography.bodyMd(color: scheme.onSurface),
+            decoration: _fieldDecoration(
+              scheme: scheme,
+              label: 'Search…',
+              hint: 'Type to filter…',
+              icon: Icons.search_rounded,
+            ),
+          ),
+          menuProps: MenuProps(
+            backgroundColor: scheme.surface,
+            borderRadius: BorderRadius.circular(20),
           ),
         ),
-        menuProps: const MenuProps(backgroundColor: Colors.black),
-      ),
-      decoratorProps: DropDownDecoratorProps(
-        decoration: InputDecoration(
-          labelText: hint,
-          labelStyle: const TextStyle(
-            color: Colors.white,
-            fontFamily: 'Mulish',
-            overflow: TextOverflow.ellipsis,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.white),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.white),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.white),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Colors.white),
+        decoratorProps: DropDownDecoratorProps(
+          decoration: _fieldDecoration(
+            scheme: scheme,
+            label: label,
+            icon: icon,
           ),
         ),
+        dropdownBuilder: (_, selectedItem) => Text(
+          selectedItem ?? '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ExcelTypography.bodyMd(color: scheme.onSurface),
+        ),
+        validator: (v) => (v == null || v.isEmpty) ? 'Select $label' : null,
+        onChanged: onChanged,
       ),
-      dropdownBuilder: (context, selectedItem) => Text(
-        selectedItem ?? "",
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Colors.white, fontFamily: 'Mulish'),
+    );
+  }
+
+  void _confirmDiscard() {
+    if (!_hasChanges) {
+      Navigator.pop(context);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.16),
+      builder: (_) => DialogueSheet(
+        title: 'Discard changes?',
+        description: 'Unsaved updates to your profile will be lost.',
+        primaryActionText: 'Discard',
+        secondaryActionText: 'Keep Editing',
+        onPrimaryAction: () {
+          Navigator.pop(context);
+          Navigator.pop(context);
+        },
+        onSecondaryAction: () => Navigator.pop(context),
       ),
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return "Select $hint";
-        }
-        return null;
-      },
-      onChanged: onChanged,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final isCreate = widget.mode == CreateAccMode.CREATE;
+
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, state) {
-        if (state is ProfileLoaded && !isInitialized) {
-          isInitialized = true;
-
-          //TODO : solution feels hacky, use better state management and logic
-          void initializeCollegeOptions() async {
-            _selectedInstitutionType = state.profileModel.institutionId >= 2300
-                ? 'School'
-                : state.profileModel.institutionId >= 400
-                ? 'College'
-                : null;
-            try {
-              String token = await AuthService.getToken();
-              ApiService.get(
-                ApiRoutes.collegeList,
-                baseUrl: ApiService.accountsBaseUrl,
-                headers: ApiService.authHeaders(token),
-              ).then((response) {
-                final List<dynamic> data = response;
-                setState(() {
-                  collegeOptions = data
-                      .map((item) => "${item['id']} ${item['name']}")
-                      .toList();
-                  if (_selectedInstitutionType == 'College') {
-                    _selectedInstitution = collegeOptions.firstWhere(
-                      (inst) =>
-                          inst.contains(state.profileModel.institutionName),
-                      orElse: () => 'Other',
-                    );
-                  }
-                });
-              });
-              ApiService.get(
-                ApiRoutes.schoolList,
-                baseUrl: ApiService.accountsBaseUrl,
-                headers: ApiService.authHeaders(token),
-              ).then((response) {
-                final List<dynamic> data = response;
-                setState(() {
-                  schoolOptions = data
-                      .map((item) => "${item['id']} ${item['name']}")
-                      .toList();
-                  if (_selectedInstitutionType == 'School') {
-                    schoolOptions.firstWhere(
-                      (inst) => inst.startsWith(
-                        state.profileModel.institutionId.toString(),
-                      ),
-                      orElse: () => 'Other',
-                    );
-                  }
-                });
-              });
-            } catch (e) {
-              throw Exception('Failed to load institution options: $e');
-            }
-
-            if (_selectedInstitutionType == 'Other Institution') {
-              setState(() {
-                _selectedInstitution = null;
-              });
-            }
-          }
-
-          try {
-            initializeCollegeOptions();
-          } catch (e) {
-            throw Exception('Failed to load institution options: $e');
-          }
-
+        if (state is ProfileLoaded && !_isInitialized) {
+          _isInitialized = true;
           _firstNameController.text = state.profileModel.name;
           _selectedGender = genderOptions.contains(state.profileModel.gender)
               ? state.profileModel.gender
-              : "Others";
-          _contactController.text = state.profileModel.mobileNumber;
+              : null;
+          _contactController.text =
+              state.profileModel.mobileNumber == 'Not Provided'
+                  ? ''
+                  : state.profileModel.mobileNumber;
           _emailController.text = state.profileModel.email;
-          _institutionNameController.text = state.profileModel.institutionName;
+          _institutionNameController.text =
+              state.profileModel.institutionName == 'Unknown'
+                  ? ''
+                  : state.profileModel.institutionName;
+          _origName = _firstNameController.text.trim();
+          _origGender = _selectedGender;
+          _origContact = _contactController.text.trim();
+          _origInstitutionName = _institutionNameController.text.trim();
+          _origInstitution = _selectedInstitution;
+          _initInstitutionOptions(state);
         }
+
         if (state is ProfileLoading) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (state is ProfileLoaded) {
           return Scaffold(
-            body: Stack(
-              children: [
-                Positioned.fill(
-                  child: Image.asset(
-                    widget.mode == CreateAccMode.CREATE
-                        ? "assets/images/welcome_background.png"
-                        : "assets/images/profile_background.png",
-                    fit: BoxFit.cover,
-                  ),
+            body: ExcelAmbientBackground(
+              child: Center(
+                child: ExcelMonochromeLoader(
+                  size: 68,
+                  color: scheme.primary,
                 ),
-                Positioned.fill(
-                  child: Container(color: Colors.black.withAlpha(150)),
-                ),
-                Column(
+              ),
+            ),
+          );
+        }
+
+        if (state is ProfileLoaded) {
+          final hasPic = state.profileModel.picture.startsWith('http');
+
+          return Scaffold(
+            resizeToAvoidBottomInset: false,
+            backgroundColor: scheme.surface,
+            body: ExcelAmbientBackground(
+              child: SafeArea(
+                bottom: false,
+                child: Column(
                   children: [
-                    widget.mode == CreateAccMode.UPDATE
-                        ? AppBar(
-                            backgroundColor: Colors.transparent,
-                            elevation: 0,
-                            title: Text(
-                              "Edit Profile",
-                              style: GoogleFonts.mulish(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
+                    // Crisp Multiverse top bar
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        ExcelSpacing.pageMargin,
+                        10,
+                        ExcelSpacing.pageMargin,
+                        8,
+                      ),
+                      child: Row(
+                        children: [
+                          Material(
+                            color: Theme.of(context).brightness ==
+                                    Brightness.dark
+                                ? const Color(0xFF26242E).withValues(alpha: 0.88)
+                                : Colors.white.withValues(alpha: 0.88),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: Colors.black.withValues(alpha: 0.08),
+                                width: 0.8,
                               ),
                             ),
-                            centerTitle: true,
-                            leading: IconButton(
-                              icon: const Icon(
-                                Icons.arrow_back,
-                                color: Colors.white,
-                              ),
-                              onPressed: () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) {
-                                    return DialogueSheet(
-                                      title: "Discard Changes?",
-                                      description:
-                                          "Are you sure you want to discard the changes made to your profile?",
-                                      primaryActionText: "Discard",
-                                      secondaryActionText: "Cancel",
-                                      onPrimaryAction: () {
-                                        Navigator.pop(
-                                          context,
-                                        ); // Close the bottom sheet
-                                        Navigator.pop(context); // Navigate back
-                                      },
-                                      onSecondaryAction: () {
-                                        Navigator.pop(
-                                          context,
-                                        ); // Just close the bottom sheet
-                                      },
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                            actions: [
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.check,
-                                  color: Colors.white,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: isCreate
+                                  ? () => Navigator.pop(context)
+                                  : _confirmDiscard,
+                              child: SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  Icons.chevron_left_rounded,
+                                  color: scheme.onSurface,
+                                  size: 26,
                                 ),
-                                onPressed: () async {
-                                  if (_formKey.currentState!.validate() &&
-                                      context.mounted) {
-                                    try {
-                                      int response = await updateProfile();
-                                      if (response == 200) {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text("Profile Updated!"),
-                                          ),
-                                        );
-                                        context.read<ProfileBloc>().add(
-                                          LoadProfileData(),
-                                        );
-                                      } else {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              "Failed to update profile.",
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                    } catch (e) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            //TODO : better error handling
-                                            e.toString().contains(
-                                                  "(Status code: 422)",
-                                                )
-                                                ? "No changes found to update."
-                                                : "Failed to update profile.",
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                    Navigator.pop(context);
-                                  }
-                                },
                               ),
-                            ],
-                          )
-                        : const SizedBox(height: 80),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              isCreate ? 'COMPLETE PROFILE' : 'EDIT PROFILE',
+                              style: ExcelTypography.flex(
+                                fontSize: 20,
+                                wght: 920,
+                                wdth: 112,
+                                rond: 100,
+                                slnt: -6,
+                                letterSpacing: -0.6,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 40,
+                        physics: const BouncingScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          ExcelSpacing.pageMargin,
+                          16,
+                          ExcelSpacing.pageMargin,
+                          bottomPad + keyboardBottom + 112,
                         ),
-                        child: Column(
-                          children: [
-                            widget.mode == CreateAccMode.CREATE
-                                ? Text(
-                                    "Complete Your Profile",
-                                    style: const TextStyle(
-                                      fontSize: 28,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                      fontFamily: 'Mulish',
-                                    ),
-                                  )
-                                : Stack(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (isCreate) ...[
+                                Text(
+                                  'Let\'s get you set up for Excel 2026.',
+                                  style: ExcelTypography.bodyMd(
+                                    color: scheme.onSurfaceVariant,
+                                  ).copyWith(fontSize: 16),
+                                ),
+                                const SizedBox(height: 24),
+                              ] else ...[
+                                Center(
+                                  child: Stack(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 70,
-                                        backgroundImage: NetworkImage(
-                                          state.profileModel.picture,
+                                      Container(
+                                        width: 108,
+                                        height: 108,
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: LinearGradient(
+                                            colors: [
+                                              scheme.primary,
+                                              ExcelColors.brandCoral,
+                                            ],
+                                          ),
+                                        ),
+                                        child: ClipOval(
+                                          child: hasPic
+                                              ? Image.network(
+                                                  state.profileModel.picture,
+                                                  fit: BoxFit.cover,
+                                                )
+                                              : Container(
+                                                  color: Colors.white,
+                                                  child: Icon(
+                                                    Icons.person_rounded,
+                                                    size: 46,
+                                                    color: scheme.primary,
+                                                  ),
+                                                ),
                                         ),
                                       ),
-
                                       Positioned(
-                                        top: 4,
-                                        right: 4,
-                                        child: GestureDetector(
-                                          onTap: () async {
-                                            await _pickAndUploadImage();
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withAlpha(
-                                                200,
+                                        bottom: 2,
+                                        right: 2,
+                                        child: Material(
+                                          color: scheme.primary,
+                                          shape: const CircleBorder(),
+                                          child: InkWell(
+                                            customBorder: const CircleBorder(),
+                                            onTap: _pickAndUploadImage,
+                                            child: const SizedBox(
+                                              width: 34,
+                                              height: 34,
+                                              child: Icon(
+                                                Icons.camera_alt_rounded,
+                                                color: Colors.white,
+                                                size: 16,
                                               ),
-                                              shape: BoxShape.circle,
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black26,
-                                                  blurRadius: 4,
-                                                ),
-                                              ],
-                                            ),
-                                            child: const Icon(
-                                              Icons.camera_alt_outlined,
-                                              size: 20,
-                                              color: Color(0xFF691701),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
-                            const SizedBox(height: 28),
-                            widget.mode == CreateAccMode.CREATE
-                                ? Text(
-                                    "Seems like you are new here. Let's get \n you started with a new Excel account",
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w400,
-                                      height: 1.5,
-                                      fontFamily: 'Mulish',
-                                    ),
-                                  )
-                                : const SizedBox.shrink(),
-                            const SizedBox(height: 50),
-                            Form(
-                              key: _formKey,
-                              child: Column(
-                                children: [
-                                  _buildInputField(
-                                    controller: _firstNameController,
-                                    label: "Name",
-                                    icon: Icons.person_outline,
-                                    capitalization: TextCapitalization.words,
-                                  ),
-                                  // _buildInputField(
-                                  //   controller: _lastNameController,
-                                  //   label: "Last Name",
-                                  //   capitalization: TextCapitalization.words,
-                                  // ),
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 16),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        const SizedBox(width: 24),
-                                        const SizedBox(width: 12),
-                                        SizedBox(
-                                          width: 160,
-                                          child: _buildDropdownField(
-                                            hint: 'Gender',
-                                            value: _selectedGender,
-                                            items: genderOptions,
-                                            onChanged: (value) {
-                                              setState(() {
-                                                _selectedGender = value;
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  _buildInputField(
-                                    controller: _contactController,
-                                    label: "Contact",
-                                    icon: Icons.phone_in_talk_outlined,
-                                    keyboardType: TextInputType.phone,
-                                  ),
-                                  // _buildInputField(
-                                  //   controller: _emailController,
-                                  //   label: "E-mail",
-                                  //   icon: Icons.email_outlined,
-                                  //   keyboardType: TextInputType.emailAddress,
-                                  // ),
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 16),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        const SizedBox(width: 24),
-                                        const SizedBox(width: 12),
-                                        SizedBox(
-                                          width: 200,
-                                          child: _buildDropdownField(
-                                            hint: 'Institution Type',
-                                            value: _selectedInstitutionType,
-                                            items: const [
-                                              'College',
-                                              'School',
-                                              'Other Institution',
-                                            ],
-                                            onChanged: (value) {
-                                              setState(() {
-                                                _selectedInstitutionType =
-                                                    value;
-                                                _selectedInstitution = null;
-                                                _institutionNameController
-                                                        .text =
-                                                    "";
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  _selectedInstitutionType == 'College' ||
-                                          _selectedInstitutionType == 'School'
-                                      ? Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 16,
-                                          ),
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.center,
-                                            children: [
-                                              const SizedBox(width: 24),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: _buildDropdownField(
-                                                  hint:
-                                                      _selectedInstitutionType ==
-                                                          'College'
-                                                      ? 'College Name'
-                                                      : _selectedInstitutionType ==
-                                                            'School'
-                                                      ? 'School Name'
-                                                      : 'Institution Name',
-                                                  value: _selectedInstitution,
-                                                  items:
-                                                      _selectedInstitutionType ==
-                                                          'College'
-                                                      ? collegeOptions
-                                                      : _selectedInstitutionType ==
-                                                            'School'
-                                                      ? schoolOptions
-                                                      : ['Other'],
-                                                  onChanged: (value) {
-                                                    setState(() {
-                                                      _selectedInstitution =
-                                                          value;
-                                                    });
-                                                  },
-                                                  searchable: true,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                  _selectedInstitution == 'Other' ||
-                                          _selectedInstitutionType ==
-                                              'Other Institution'
-                                      ? _buildInputField(
-                                          controller:
-                                              _institutionNameController,
-                                          label: "Institution Name",
-                                          icon: Icons.location_on_outlined,
-                                          capitalization:
-                                              TextCapitalization.words,
-                                        )
-                                      : const SizedBox.shrink(),
+                                ),
+                                const SizedBox(height: 28),
+                              ],
 
-                                  const SizedBox(height: 28),
-                                  widget.mode == CreateAccMode.CREATE
-                                      ? SizedBox(
-                                          width: 301,
-                                          height: 54,
-                                          child: ElevatedButton(
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.white,
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(30),
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 32,
-                                                    vertical: 16,
-                                                  ),
-                                            ),
-                                            onPressed: () async {
-                                              if (_formKey.currentState!
-                                                      .validate() &&
-                                                  context.mounted) {
-                                                try {
-                                                  int response =
-                                                      await updateProfile();
-                                                  if (response == 200) {
-                                                    ScaffoldMessenger.of(
-                                                      context,
-                                                    ).showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          "Profile Updated!",
-                                                        ),
-                                                      ),
-                                                    );
-                                                    context
-                                                        .read<ProfileBloc>()
-                                                        .add(LoadProfileData());
-                                                  } else {
-                                                    ScaffoldMessenger.of(
-                                                      context,
-                                                    ).showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          "Failed to update profile.",
-                                                        ),
-                                                      ),
-                                                    );
-                                                  }
-                                                } catch (e) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(
-                                                        //TODO : better error handling
-                                                        e.toString().contains(
-                                                              "(Status code: 422)",
-                                                            )
-                                                            ? "No changes found to update."
-                                                            : "Failed to update profile.",
-                                                      ),
-                                                    ),
-                                                  );
-                                                }
-                                                Navigator.pop(context);
-                                              }
-                                            },
-                                            child: Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: const [
-                                                Text(
-                                                  "Update Profile",
-                                                  style: TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: Colors.black,
-                                                    fontFamily: 'Mulish',
-                                                  ),
-                                                ),
-                                                // Icon(
-                                                //   Icons.arrow_forward,
-                                                //   size: 20,
-                                                //   color: Colors.white,
-                                                // ),
-                                              ],
-                                            ),
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ],
+                              _buildInputField(
+                                scheme: scheme,
+                                controller: _firstNameController,
+                                label: 'Name',
+                                icon: Icons.person_outline_rounded,
+                                capitalization: TextCapitalization.words,
                               ),
-                            ),
-                          ],
+                              _buildDropdownField(
+                                scheme: scheme,
+                                label: 'Gender',
+                                icon: Icons.wc_rounded,
+                                value: _selectedGender,
+                                items: genderOptions,
+                                onChanged: (v) =>
+                                    setState(() => _selectedGender = v),
+                              ),
+                              _buildInputField(
+                                scheme: scheme,
+                                controller: _contactController,
+                                label: 'Contact',
+                                icon: Icons.phone_outlined,
+                                keyboardType: TextInputType.phone,
+                              ),
+                              _buildDropdownField(
+                                scheme: scheme,
+                                label: 'Institution Type',
+                                icon: Icons.school_outlined,
+                                value: _selectedInstitutionType,
+                                items: const [
+                                  'College',
+                                  'School',
+                                  'Other Institution',
+                                ],
+                                onChanged: (v) {
+                                  setState(() {
+                                    _selectedInstitutionType = v;
+                                    _selectedInstitution = null;
+                                    _institutionNameController.clear();
+                                  });
+                                },
+                              ),
+                              if (_selectedInstitutionType == 'College' ||
+                                  _selectedInstitutionType == 'School')
+                                _buildDropdownField(
+                                  scheme: scheme,
+                                  label: _selectedInstitutionType == 'College'
+                                      ? 'College Name'
+                                      : 'School Name',
+                                  icon: Icons.apartment_rounded,
+                                  value: _selectedInstitution,
+                                  items: _selectedInstitutionType == 'College'
+                                      ? collegeOptions
+                                      : schoolOptions,
+                                  searchable: true,
+                                  onChanged: (v) =>
+                                      setState(() => _selectedInstitution = v),
+                                ),
+                              if (_selectedInstitution == 'Other' ||
+                                  _selectedInstitutionType ==
+                                      'Other Institution')
+                                _buildInputField(
+                                  scheme: scheme,
+                                  controller: _institutionNameController,
+                                  label: 'Institution Name',
+                                  icon: Icons.location_on_outlined,
+                                  capitalization: TextCapitalization.words,
+                                ),
+
+                              const SizedBox(height: 18),
+
+                              Material(
+                                color: scheme.primary,
+                                borderRadius: ExcelRadius.pill,
+                                child: InkWell(
+                                  borderRadius: ExcelRadius.pill,
+                                  onTap: _isSaving ? null : _saveProfile,
+                                  child: SizedBox(
+                                    height: 58,
+                                    width: double.infinity,
+                                    child: Center(
+                                      child: _isSaving
+                                          ? const SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.4,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Text(
+                                              isCreate
+                                                  ? 'Save & Continue'
+                                                  : 'Save Changes',
+                                              style: ExcelTypography.flex(
+                                                fontSize: 17.5,
+                                                wght: 860,
+                                                wdth: 108,
+                                                rond: 95,
+                                                slnt: -3,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           );
-        } else {
-          return const Center(child: CircularProgressIndicator());
         }
+
+        return Scaffold(
+          body: ExcelAmbientBackground(
+            child: Center(
+              child: ExcelMonochromeLoader(
+                size: 68,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        );
       },
     );
   }

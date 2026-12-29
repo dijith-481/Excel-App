@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/theme_cubit.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
@@ -13,6 +15,7 @@ import 'package:excelapp2025/features/home/view/notifications/views/notification
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -142,7 +145,10 @@ class HomeContent extends StatefulWidget {
 }
 
 class _HomeContentState extends State<HomeContent>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final PageController _pageController = PageController();
   late final AnimationController _entranceController;
   double _pageOffset = 0.0; // 0.0 = Centered Hero, 1.0 = Card View, 2.0 = Reel 0 fullscreen, 3.0+ = Reels...
@@ -157,7 +163,7 @@ class _HomeContentState extends State<HomeContent>
     super.initState();
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1150),
+      duration: const Duration(milliseconds: 2800),
     )..forward();
     _pageController.addListener(_onPageScroll);
     _cycleTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -247,7 +253,10 @@ class _HomeContentState extends State<HomeContent>
         minWidth: MediaQuery.of(context).size.width,
       ),
       context: context,
-      builder: (context) => Wrap(children: [builder(context)]),
+      builder: (sheetCtx) => PredictiveBackWrapper(
+        onBack: () => Navigator.of(sheetCtx).pop(),
+        child: Wrap(children: [builder(sheetCtx)]),
+      ),
       isDismissible: true,
     ).then((_) {
       if (mounted) context.read<IndexCubit>().updateIndex(0);
@@ -256,6 +265,7 @@ class _HomeContentState extends State<HomeContent>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final surfaces = context.excelSurfaces;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
@@ -362,7 +372,7 @@ class _HomeContentState extends State<HomeContent>
                 animation: _entranceController,
                 builder: (context, child) {
                   final cardIn = Curves.easeOutCubic.transform(
-                    ((_entranceController.value - 0.28) / 0.58).clamp(0.0, 1.0),
+                    ((_entranceController.value - 0.56) / 0.44).clamp(0.0, 1.0),
                   );
                   return Positioned(
                     left: lerpDouble(
@@ -375,7 +385,7 @@ class _HomeContentState extends State<HomeContent>
                       0.0,
                       dock,
                     )!,
-                    top: cardTop + (1.0 - cardIn) * 44.0,
+                    top: cardTop + (1.0 - cardIn) * 48.0,
                     bottom: lerpDouble(
                       bottomPad + 98.0,
                       0.0,
@@ -437,7 +447,10 @@ class _HomeContentState extends State<HomeContent>
                       ),
                     ),
                     context: context,
-                    builder: notificationsModal,
+                    builder: (sheetCtx) => PredictiveBackWrapper(
+                      onBack: () => Navigator.of(sheetCtx).pop(),
+                      child: notificationsModal(sheetCtx),
+                    ),
                     isDismissible: true,
                   ).then((_) {
                     if (mounted) context.read<IndexCubit>().updateIndex(0);
@@ -486,7 +499,7 @@ class _HomeContentState extends State<HomeContent>
                 animation: _entranceController,
                 builder: (context, child) {
                   final storyIn = Curves.easeOutCubic.transform(
-                    ((_entranceController.value - 0.14) / 0.50).clamp(0.0, 1.0),
+                    ((_entranceController.value - 0.42) / 0.38).clamp(0.0, 1.0),
                   );
                   return Positioned(
                     left: 0,
@@ -907,12 +920,12 @@ class _HomeHeroOverlay extends StatelessWidget {
     final surfaces = context.excelSurfaces;
     final screenW = MediaQuery.sizeOf(context).width;
 
-    // Slow calm staggered entrance (blur -> crisp unblur + fade in):
-    final logoIn = Curves.easeOutCubic.transform((entrance / 0.65).clamp(0.0, 1.0));
-    final titleIn = Curves.easeOutCubic.transform(((entrance - 0.16) / 0.72).clamp(0.0, 1.0));
-    final actionsIn = Curves.easeOutCubic.transform(((entrance - 0.22) / 0.54).clamp(0.0, 1.0));
-    final logoBlur = (1.0 - logoIn) * 12.0;
-    final titleBlur = (1.0 - titleIn) * 10.0;
+    // Slow calm 2.8s staggered entrance (blur -> crisp unblur + fade in):
+    final logoIn = Curves.easeOutCubic.transform((entrance / 0.50).clamp(0.0, 1.0));
+    final titleIn = Curves.easeOutCubic.transform(((entrance - 0.18) / 0.50).clamp(0.0, 1.0));
+    final actionsIn = Curves.easeOutCubic.transform(((entrance - 0.26) / 0.40).clamp(0.0, 1.0));
+    final logoBlur = (1.0 - logoIn) * 16.0;
+    final titleBlur = (1.0 - titleIn) * 14.0;
 
     // Midline of the 40x40 right-side action buttons
     final barCenterY = topPadding + 10 + 20;
@@ -967,7 +980,7 @@ class _HomeHeroOverlay extends StatelessWidget {
       colorBlend,
     )!;
     final actionBorder = Color.lerp(
-      Colors.transparent,
+      surfaces.glassNavBorder,
       Colors.white.withValues(alpha: 0.22),
       colorBlend,
     )!;
@@ -1074,6 +1087,19 @@ class _HomeHeroOverlay extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _MiniFrostedIconButton(
+                  icon: Theme.of(context).brightness == Brightness.dark
+                      ? HugeIcons.strokeRoundedSun03
+                      : HugeIcons.strokeRoundedMoon02,
+                  surfaceColor: actionSurface,
+                  borderColor: actionBorder,
+                  iconColor: actionIconColor,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    context.read<ThemeCubit>().toggle();
+                  },
+                ),
+                const SizedBox(width: 8),
+                _MiniFrostedIconButton(
                   icon: HugeIcons.strokeRoundedLocation01,
                   surfaceColor: actionSurface,
                   borderColor: actionBorder,
@@ -1106,25 +1132,82 @@ class _HomeHeroOverlay extends StatelessWidget {
           left: logoLeft,
           top: logoTop + (1.0 - logoIn) * 18.0,
           child: IgnorePointer(
-            child: Opacity(
-              opacity: logoIn,
-              child: Transform.scale(
-                scale: 0.90 + 0.10 * logoIn,
-                child: logoBlur > 0.25
-                    ? ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: logoBlur,
-                          sigmaY: logoBlur,
-                        ),
-                        child: _Excel2026Mark(
+            child: Transform.scale(
+              scale: 0.90 + 0.10 * logoIn,
+              child: Builder(
+                builder: (context) {
+                  // Phase A (0.00 -> 0.45): exact real PNG silhouette shimmers in.
+                  // Phase B (0.36 -> 0.62): full-color glossy logo crossfades in cleanly!
+                  final sweepT =
+                      Curves.easeInOut.transform((entrance / 0.45).clamp(0.0, 1.0));
+                  final realColorT = Curves.easeOutCubic
+                      .transform(((entrance - 0.36) / 0.26).clamp(0.0, 1.0));
+                  final ghostOpacity = (1.0 - realColorT).clamp(0.0, 1.0);
+
+                  final realMark = logoBlur > 0.25
+                      ? ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: logoBlur * 0.60,
+                            sigmaY: logoBlur * 0.60,
+                          ),
+                          child: _Excel2026Mark(
+                            size: logoSize,
+                            whiteBlend: colorBlend,
+                          ),
+                        )
+                      : _Excel2026Mark(
                           size: logoSize,
                           whiteBlend: colorBlend,
+                        );
+
+                  if (ghostOpacity <= 0.01) {
+                    return realMark;
+                  }
+
+                  final silhouette = Image.asset(
+                    'assets/logos/excel_2026_silhouette.png',
+                    width: logoSize,
+                    height: logoSize,
+                    fit: BoxFit.contain,
+                    color: scheme.primary,
+                    colorBlendMode: BlendMode.srcIn,
+                  );
+
+                  final edge = -0.25 + 1.50 * sweepT;
+                  return SizedBox.square(
+                    dimension: logoSize,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Opacity(
+                          opacity: ghostOpacity,
+                          child: ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: const [
+                                Colors.white,
+                                Colors.white,
+                                Colors.transparent,
+                              ],
+                              stops: [
+                                0.0,
+                                (edge - 0.14).clamp(0.0, 1.0),
+                                (edge + 0.14).clamp(0.0, 1.0),
+                              ],
+                            ).createShader(bounds),
+                            child: silhouette,
+                          ),
                         ),
-                      )
-                    : _Excel2026Mark(
-                        size: logoSize,
-                        whiteBlend: colorBlend,
-                      ),
+                        Opacity(
+                          opacity: realColorT,
+                          child: realMark,
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -1266,24 +1349,27 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Subtle continuous Ken Burns drift/zoom gives static reel art gentle life
-            AnimatedBuilder(
-              animation: _kenBurnsController,
-              builder: (context, child) {
-                final t = Curves.easeInOutSine.transform(_kenBurnsController.value);
-                final scale = 1.0 + 0.075 * t;
-                final dx = -8.0 + 16.0 * t;
-                final dy = 6.0 - 12.0 * t;
-                return Transform.translate(
-                  offset: Offset(dx, dy),
-                  child: Transform.scale(scale: scale, child: child),
-                );
-              },
-              child: Image.asset(
-                widget.clip.image,
-                fit: BoxFit.cover,
-                cacheWidth: 960,
-                gaplessPlayback: true,
+            // Subtle continuous Ken Burns drift/zoom isolated in RepaintBoundary
+            // so scaling the photo never repaints the scrim, dots, or caption.
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _kenBurnsController,
+                builder: (context, child) {
+                  final t = Curves.easeInOutSine.transform(_kenBurnsController.value);
+                  final scale = 1.0 + 0.075 * t;
+                  final dx = -8.0 + 16.0 * t;
+                  final dy = 6.0 - 12.0 * t;
+                  return Transform.translate(
+                    offset: Offset(dx, dy),
+                    child: Transform.scale(scale: scale, child: child),
+                  );
+                },
+                child: Image.asset(
+                  widget.clip.image,
+                  fit: BoxFit.cover,
+                  cacheWidth: 960,
+                  gaplessPlayback: true,
+                ),
               ),
             ),
             // Smooth multi-band progressive blur on TOP (behind sticky white header)
@@ -1426,8 +1512,8 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
   }
 }
 
-/// Lightweight single-pass feathered progressive blur edge (fast on Impeller
-/// while preserving a smooth iOS-style ramp with zero hard cutoff line).
+/// Fast 120fps multi-stop gradient edge scrim for Reels (zero offscreen
+/// `ShaderMask` / `BackdropFilter` passes so mid/low-end Android stays silky).
 class _ProgressiveBlurEdge extends StatelessWidget {
   final bool fromTop;
 
@@ -1437,50 +1523,29 @@ class _ProgressiveBlurEdge extends StatelessWidget {
   Widget build(BuildContext context) {
     final begin = fromTop ? Alignment.bottomCenter : Alignment.topCenter;
     final end = fromTop ? Alignment.topCenter : Alignment.bottomCenter;
-    final sigma = fromTop ? 8.0 : 12.0;
 
     return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: begin,
-              end: end,
-              colors: const [
-                Colors.transparent,
-                Color(0x88FFFFFF),
-                Colors.white,
-              ],
-              stops: const [0.0, 0.45, 1.0],
-            ).createShader(bounds),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: const SizedBox.expand(),
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: begin,
+            end: end,
+            colors: fromTop
+                ? const [
+                    Colors.transparent,
+                    Color(0x400E0D14),
+                    Color(0x9E0E0D14),
+                    Color(0xDB0E0D14),
+                  ]
+                : const [
+                    Colors.transparent,
+                    Color(0x450E0D14),
+                    Color(0xAD0E0D14),
+                    Color(0xE60E0D14),
+                  ],
+            stops: const [0.0, 0.36, 0.72, 1.0],
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: begin,
-                end: end,
-                colors: fromTop
-                    ? const [
-                        Colors.transparent,
-                        Color(0x550E0D14),
-                        Color(0xB80E0D14),
-                      ]
-                    : const [
-                        Colors.transparent,
-                        Color(0x660E0D14),
-                        Color(0xCC0E0D14),
-                      ],
-                stops: const [0.0, 0.48, 1.0],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1508,23 +1573,28 @@ class _MiniFrostedIconButton extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Material(
-          color: surfaceColor,
-          shape: CircleBorder(
-            side: BorderSide(color: borderColor, width: 0.8),
-          ),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: Center(
-                child: HugeIcon(
-                  icon: icon,
-                  color: iconColor,
-                  size: 19,
-                  strokeWidth: 1.8,
+        ClipOval(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Material(
+              color: surfaceColor,
+              shape: CircleBorder(
+                side: BorderSide(color: borderColor, width: 0.9),
+              ),
+              child: InkWell(
+                onTap: onTap,
+                customBorder: const CircleBorder(),
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Center(
+                    child: HugeIcon(
+                      icon: icon,
+                      color: iconColor,
+                      size: 19,
+                      strokeWidth: 1.8,
+                    ),
+                  ),
                 ),
               ),
             ),

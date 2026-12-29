@@ -2,13 +2,89 @@ import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
 import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
+/// Reusable frosted **Profile QR** dialog showing the user's numeric Excel
+/// account ID encoded as a QR code for event check-in.
+void showProfileQrDialog(BuildContext context, String data, String name) {
+  final scheme = context.excelColors;
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.36),
+    builder: (_) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+      child: FrostedGlassContainer(
+        borderRadius: BorderRadius.circular(32),
+        blurSigma: 40,
+        color: scheme.surface.withValues(alpha: 0.90),
+        borderWidth: 1.0,
+        borderColor: Colors.white.withValues(alpha: 0.90),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'PROFILE QR',
+              style: ExcelTypography.flex(
+                fontSize: 20,
+                wght: 900,
+                wdth: 112,
+                rond: 100,
+                slnt: -5,
+                color: scheme.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              name,
+              style: ExcelTypography.bodyMd(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: QrImageView(
+                data: data,
+                version: QrVersions.auto,
+                size: 210,
+                backgroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Material(
+              color: scheme.primary,
+              borderRadius: ExcelRadius.pill,
+              child: InkWell(
+                borderRadius: ExcelRadius.pill,
+                onTap: () => Navigator.of(context).pop(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    'Done',
+                    style: ExcelTypography.labelLg(color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 class ShowProfileView extends StatefulWidget {
   const ShowProfileView({super.key});
@@ -18,79 +94,8 @@ class ShowProfileView extends StatefulWidget {
 }
 
 class _ShowProfileViewState extends State<ShowProfileView> {
-  void _showQrModal(BuildContext context, String data, String name) {
-    final scheme = context.excelColors;
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.36),
-      builder: (_) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-        child: FrostedGlassContainer(
-          borderRadius: BorderRadius.circular(32),
-          blurSigma: 40,
-          color: scheme.surface.withValues(alpha: 0.90),
-          borderWidth: 1.0,
-          borderColor: Colors.white.withValues(alpha: 0.90),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'EXCEL 2026 PASS',
-                style: ExcelTypography.flex(
-                  fontSize: 20,
-                  wght: 900,
-                  wdth: 112,
-                  rond: 100,
-                  slnt: -5,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                name,
-                style: ExcelTypography.bodyMd(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: QrImageView(
-                  data: data,
-                  version: QrVersions.auto,
-                  size: 210,
-                  backgroundColor: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Material(
-                color: scheme.primary,
-                borderRadius: ExcelRadius.pill,
-                child: InkWell(
-                  borderRadius: ExcelRadius.pill,
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 12,
-                    ),
-                    child: Text(
-                      'Done',
-                      style: ExcelTypography.labelLg(color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  void _showQrModal(BuildContext context, String data, String name) =>
+      showProfileQrDialog(context, data, name);
 
   @override
   Widget build(BuildContext context) {
@@ -104,8 +109,9 @@ class _ShowProfileViewState extends State<ShowProfileView> {
           return Scaffold(
             backgroundColor: scheme.surface,
             body: Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+              child: ExcelMonochromeLoader(
+                size: 68,
+                color: scheme.primary,
               ),
             ),
           );
@@ -131,7 +137,9 @@ class _ShowProfileViewState extends State<ShowProfileView> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Material(
-                        color: Colors.white.withValues(alpha: 0.80),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF26242E).withValues(alpha: 0.88)
+                            : Colors.white.withValues(alpha: 0.80),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
@@ -152,7 +160,9 @@ class _ShowProfileViewState extends State<ShowProfileView> {
                       Row(
                         children: [
                           Material(
-                            color: Colors.white.withValues(alpha: 0.80),
+                            color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF26242E).withValues(alpha: 0.88)
+                            : Colors.white.withValues(alpha: 0.80),
                             shape: const CircleBorder(),
                             child: InkWell(
                               customBorder: const CircleBorder(),
@@ -287,41 +297,7 @@ class _ShowProfileViewState extends State<ShowProfileView> {
                     icon: Icons.school_outlined,
                     title: 'Institution',
                     detail: profile.institutionName,
-                  ),
-                  const SizedBox(height: 22),
-
-                  Material(
-                    color: scheme.primary.withValues(alpha: 0.12),
-                    borderRadius: ExcelRadius.pill,
-                    child: InkWell(
-                      borderRadius: ExcelRadius.pill,
-                      onTap: () => _showQrModal(
-                        context,
-                        profile.id.toString(),
-                        profile.name,
-                      ),
-                      child: SizedBox(
-                        height: 54,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedQrCode,
-                              color: scheme.primary,
-                              size: 20,
-                              strokeWidth: 2,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Show Excel 2026 Pass',
-                              style: ExcelTypography.labelLg(
-                                color: scheme.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    maxLines: 2,
                   ),
                 ],
               ),
@@ -339,11 +315,13 @@ class DetailChips extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.detail,
+    this.maxLines = 1,
   });
 
   final IconData icon;
   final String title;
   final String detail;
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -352,10 +330,16 @@ class DetailChips extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.84),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF26242E).withValues(alpha: 0.88)
+            : Colors.white.withValues(alpha: 0.84),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.92),
+          color: Colors.white.withValues(
+            alpha: Theme.of(context).brightness == Brightness.dark
+                ? 0.12
+                : 0.92,
+          ),
           width: 0.9,
         ),
         boxShadow: [
@@ -392,7 +376,7 @@ class DetailChips extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   detail,
-                  maxLines: 1,
+                  maxLines: maxLines,
                   overflow: TextOverflow.ellipsis,
                   style: ExcelTypography.flex(
                     fontSize: 14.5,

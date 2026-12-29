@@ -8,4 +8,10 @@ class ApiRoutes {
   static String schoolList = '/Institution/school/list';
 
   static String registeredEvents = '/registration';
+  static String registrationTeam = '/registration/team';
+  static String teams = '/Team';
+  static String teamById(int id) => '/Team/$id';
+  static String resultsByEvent(int eventId) => '/Result/event/$eventId';
+  static String resultsOut = '/events/results_out';
+  static String resultsOutUser = '/events/results_out/user';
 }

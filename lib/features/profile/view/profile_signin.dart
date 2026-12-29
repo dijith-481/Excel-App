@@ -2,6 +2,7 @@ import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,6 +32,63 @@ class _ProfileSignInScreenState extends State<ProfileSignInScreen>
   void dispose() {
     _entrance.dispose();
     super.dispose();
+  }
+
+  Future<void> _showDebugJwtDialog(BuildContext context) async {
+    final jwtController = TextEditingController();
+    final refreshController = TextEditingController();
+    final bloc = context.read<ProfileBloc>();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Use real Excel JWT'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: jwtController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'accessToken (JWT)',
+                hintText: 'eyJhbGciOi...',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: refreshController,
+              decoration: const InputDecoration(
+                labelText: 'refreshToken (optional)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final jwt = jwtController.text.trim();
+              if (jwt.isEmpty) return;
+              Navigator.of(dialogCtx).pop();
+              bloc.add(
+                DebugTokenLoginEvent(
+                  jwt: jwt,
+                  refreshToken: refreshController.text.trim(),
+                ),
+              );
+            },
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      jwtController.dispose();
+      refreshController.dispose();
+    });
   }
 
   @override
@@ -147,11 +205,75 @@ class _ProfileSignInScreenState extends State<ProfileSignInScreen>
                   opacity: pBtn,
                   child: Transform.translate(
                     offset: Offset(0, (1.0 - pBtn) * 18),
-                    child: _GoogleSignInPillButton(
-                      onPressed: () {
-                        HapticFeedback.mediumImpact();
-                        context.read<ProfileBloc>().add(LoginProfileRoutine());
-                      },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _GoogleSignInPillButton(
+                          onPressed: () {
+                            HapticFeedback.mediumImpact();
+                            context
+                                .read<ProfileBloc>()
+                                .add(LoginProfileRoutine());
+                          },
+                        ),
+                        if (kDebugMode) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () {
+                                  HapticFeedback.lightImpact();
+                                  _showDebugJwtDialog(context);
+                                },
+                                style: TextButton.styleFrom(
+                                  foregroundColor: scheme.primary,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(Icons.key_rounded, size: 16),
+                                label: Text(
+                                  'Use real JWT (debug)',
+                                  style: ExcelTypography.labelSm(
+                                    color: scheme.primary,
+                                  ).copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () {
+                                  HapticFeedback.lightImpact();
+                                  context
+                                      .read<ProfileBloc>()
+                                      .add(DebugPreviewLoginEvent());
+                                },
+                                style: TextButton.styleFrom(
+                                  foregroundColor: scheme.onSurfaceVariant,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(
+                                  Icons.visibility_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  'Preview UI',
+                                  style: ExcelTypography.labelSm(
+                                    color: scheme.onSurfaceVariant,
+                                  ).copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),

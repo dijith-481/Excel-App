@@ -61,6 +61,21 @@ class ApiService {
     return _handleResponse(response);
   }
 
+  /// PUT request against an explicit full URL.
+  static Future<dynamic> putUrl(
+    String url, {
+    Map<String, String>? headers,
+    dynamic body,
+  }) async {
+    final uri = Uri.parse(url);
+    final response = await http.put(
+      uri,
+      headers: headers ?? defaultHeaders,
+      body: jsonEncode(body),
+    );
+    return _handleResponse(response);
+  }
+
   /// DELETE request
   static Future<dynamic> delete(
     String endpoint, {
@@ -120,9 +135,14 @@ class ApiService {
     if (statusCode >= 200 && statusCode <= 300) {
       return decoded;
     } else {
+      final serverMsg = decoded is Map
+          ? (decoded['message'] ??
+              decoded['error'] ??
+              decoded['detail'] ??
+              decoded['title'])
+          : null;
       throw HttpException(
-        message:
-            decoded?['message'] ?? 'Request failed with status $statusCode',
+        message: serverMsg?.toString() ?? 'Request failed with status $statusCode',
         statusCode: statusCode,
       );
     }

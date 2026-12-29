@@ -61,22 +61,22 @@ class ExcelSurfaceTokens extends ThemeExtension<ExcelSurfaceTokens> {
   /// Dark mode: deep translucent obsidian with subtle Multiverse tint.
   factory ExcelSurfaceTokens.dark() {
     final tintedObsidian = Color.lerp(
-      ExcelColors.darkScheme.surfaceContainer,
+      const Color(0xFF282334),
       ExcelColors.brandMagenta,
-      ExcelGlass.darkTintMix,
+      0.08,
     )!;
     return ExcelSurfaceTokens(
-      glassNavBackground: tintedObsidian.withValues(alpha: ExcelGlass.navDarkOpacity),
-      glassNavBorder: Colors.white.withValues(alpha: 0.10),
-      glassNavActivePill: ExcelColors.darkScheme.primary.withValues(alpha: 0.16),
+      glassNavBackground: tintedObsidian.withValues(alpha: 0.54),
+      glassNavBorder: Colors.white.withValues(alpha: 0.16),
+      glassNavActivePill: ExcelColors.darkScheme.primary.withValues(alpha: 0.22),
       glassNavActiveContent: ExcelColors.darkScheme.primary,
       glassNavInactiveContent: ExcelColors.darkScheme.onSurfaceVariant,
-      glassCardBackground: tintedObsidian.withValues(alpha: ExcelGlass.cardDarkOpacity),
-      glassCardBorder: Colors.white.withValues(alpha: 0.08),
+      glassCardBackground: tintedObsidian.withValues(alpha: 0.62),
+      glassCardBorder: Colors.white.withValues(alpha: 0.14),
       onboardingBase: ExcelColors.darkScheme.surface,
-      flutedHighlight: Colors.white.withValues(alpha: 0.04),
-      flutedShadow: Colors.black.withValues(alpha: 0.18),
-      ambientShadow: Colors.black.withValues(alpha: 0.45),
+      flutedHighlight: Colors.white.withValues(alpha: 0.06),
+      flutedShadow: Colors.black.withValues(alpha: 0.20),
+      ambientShadow: Colors.black.withValues(alpha: 0.50),
       watermarkOpacity: 0.06,
     );
   }
@@ -183,6 +183,11 @@ abstract final class ExcelTheme {
         ),
       ),
       splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        },
+      ),
     );
   }
 }

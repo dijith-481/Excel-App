@@ -33,9 +33,16 @@ class FrostedGlassContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = borderRadius ?? ExcelRadius.xlAll;
-    final fill = color ?? Colors.white.withValues(alpha: 0.85);
-    final stroke = borderColor ?? Colors.white.withValues(alpha: 0.6);
+    final fill = color ??
+        (isDark
+            ? const Color(0xFF201F26).withValues(alpha: 0.84)
+            : Colors.white.withValues(alpha: 0.85));
+    final stroke = borderColor ??
+        (isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.white.withValues(alpha: 0.6));
 
     Widget content = ClipRRect(
       borderRadius: radius,

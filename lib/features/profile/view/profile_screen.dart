@@ -1,6 +1,7 @@
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/view/profile_main.dart';
 import 'package:excelapp2025/features/profile/view/profile_signin.dart';
@@ -19,6 +20,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: Colors.transparent,
       body: ProfileScreenLoader(),
     );
@@ -32,15 +34,23 @@ class ProfileScreenLoader extends StatefulWidget {
   State<ProfileScreenLoader> createState() => _ProfileScreenLoaderState();
 }
 
-class _ProfileScreenLoaderState extends State<ProfileScreenLoader> {
+class _ProfileScreenLoaderState extends State<ProfileScreenLoader>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   @override
   void initState() {
     super.initState();
-    context.read<ProfileBloc>().add(LoadProfileData());
+    final bloc = context.read<ProfileBloc>();
+    if (bloc.state is ProfileInitial) {
+      bloc.add(LoadProfileData());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final scheme = context.excelColors;
 
     return BlocConsumer<ProfileBloc, ProfileState>(
@@ -120,8 +130,9 @@ class _ProfileScreenLoaderState extends State<ProfileScreenLoader> {
         }
 
         return Center(
-          child: CircularProgressIndicator(
-            valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+          child: ExcelMonochromeLoader(
+            size: 68,
+            color: scheme.primary,
           ),
         );
       },

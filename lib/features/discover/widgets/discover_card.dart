@@ -8,6 +8,7 @@ import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/marquee_text.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -32,13 +33,21 @@ Color eventAccentColor(EventModel event) {
   return const Color(0xFFC8430E); // Coral (General / default)
 }
 
+/// Formats backend category keys like `cs_tech`, `gen_tech`, `non_tech`
+/// into clean display labels (`CS TECH`, `GEN TECH`, `NON TECH`).
+String formatEventCategory(String raw) {
+  final cleaned = raw.trim().replaceAll('_', ' ').replaceAll('-', ' ');
+  if (cleaned.isEmpty) return 'Event';
+  return cleaned.replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
+}
+
 String eventDisplayBadge(EventModel event) {
   final type = event.eventType.toLowerCase();
   final cat = event.category.trim();
   if (type.contains('competition')) return 'Competition';
-  if (cat.isNotEmpty) return cat;
+  if (cat.isNotEmpty) return formatEventCategory(cat);
   if (event.eventType.isNotEmpty) {
-    return event.eventType[0].toUpperCase() + event.eventType.substring(1);
+    return formatEventCategory(event.eventType);
   }
   return 'Event';
 }
@@ -186,41 +195,6 @@ class _DiscoverCardState extends State<DiscoverCard>
       final wasFav = favBloc.state.isFavorite(widget.event.id);
       favBloc.add(ToggleFavoriteEvent(widget.event.id));
 
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(milliseconds: 1400),
-            backgroundColor: const Color(0xFF1F1C26),
-            margin: const EdgeInsets.fromLTRB(24, 0, 24, 108),
-            shape: const StadiumBorder(),
-            content: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  wasFav
-                      ? Icons.favorite_border_rounded
-                      : Icons.favorite_rounded,
-                  color: const Color(0xFFFF4D82),
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    wasFav
-                        ? 'Removed ${widget.event.name} from Likes'
-                        : 'Liked ${widget.event.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: ExcelTypography.labelSm(color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-
       final token = ++_bloomToken;
       _snapStart = _dragX;
       _snapController.reset();
@@ -291,13 +265,20 @@ class _DiscoverCardState extends State<DiscoverCard>
             : Container(
                 width: size,
                 height: size,
-                color: accent.withValues(alpha: 0.16),
-                child: Icon(Icons.event_rounded, color: accent, size: 28),
+                color: Colors.black,
+                child: const Icon(
+                  Icons.event_rounded,
+                  color: Colors.white54,
+                  size: 28,
+                ),
               );
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(innerRadius),
-      child: child,
+      child: ColoredBox(
+        color: Colors.black,
+        child: child,
+      ),
     );
   }
 
@@ -469,14 +450,26 @@ class _DiscoverCardState extends State<DiscoverCard>
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [
-                          Colors.white.withValues(alpha: 0.92),
-                          Color.lerp(Colors.white, accent, 0.06)!
-                              .withValues(alpha: 0.82),
-                        ],
+                        colors: Theme.of(context).brightness == Brightness.dark
+                            ? [
+                                Color.lerp(
+                                  const Color(0xFF282336),
+                                  accent,
+                                  0.18,
+                                )!
+                                    .withValues(alpha: 0.72),
+                                const Color(0xFF1A1725).withValues(alpha: 0.80),
+                              ]
+                            : [
+                                Colors.white.withValues(alpha: 0.92),
+                                Color.lerp(Colors.white, accent, 0.06)!
+                                    .withValues(alpha: 0.82),
+                              ],
                       ),
                       border: Border.all(
-                        color: accent.withValues(alpha: 0.14),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white.withValues(alpha: 0.14)
+                            : accent.withValues(alpha: 0.14),
                         width: 0.9,
                       ),
                       boxShadow: [
@@ -536,7 +529,6 @@ class _DiscoverCardState extends State<DiscoverCard>
                                   const SizedBox(height: 2),
                                   MarqueeText(
                                     text: widget.event.about,
-                                    pixelsPerSecond: 28.0,
                                     style: ExcelTypography.bodySm(
                                       color: scheme.onSurfaceVariant,
                                     ).copyWith(fontSize: 12.5),
@@ -551,7 +543,10 @@ class _DiscoverCardState extends State<DiscoverCard>
                                 final isFav =
                                     favState.isFavorite(widget.event.id);
                                 return Material(
-                                  color: Colors.white.withValues(alpha: 0.72),
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.10)
+                                      : Colors.white.withValues(alpha: 0.72),
                                   shape: const CircleBorder(),
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
@@ -586,10 +581,12 @@ class _DiscoverCardState extends State<DiscoverCard>
                         Row(
                           children: [
                             Expanded(
-                              child: RichText(
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                text: TextSpan(
+                              child: MarqueeText.rich(
+                                style: ExcelTypography.labelSm(
+                                  color: scheme.onSurfaceVariant,
+                                  tabularNums: true,
+                                ).copyWith(fontSize: 12),
+                                textSpan: TextSpan(
                                   style: ExcelTypography.labelSm(
                                     color: scheme.onSurfaceVariant,
                                     tabularNums: true,
@@ -610,24 +607,64 @@ class _DiscoverCardState extends State<DiscoverCard>
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent,
-                                borderRadius: ExcelRadius.pill,
-                              ),
-                              child: Text(
-                                'Register',
-                                style: ExcelTypography.labelSm(
-                                  color: Colors.white,
-                                ).copyWith(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                            BlocBuilder<ProfileBloc, ProfileState>(
+                              builder: (context, profileState) {
+                                final isReg = profileState is ProfileLoaded &&
+                                    profileState.profileModel.registeredEvents
+                                        .any((e) => e.id == widget.event.id);
+                                if (isReg) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF16A34A)
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: ExcelRadius.pill,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.check_circle_rounded,
+                                          size: 14,
+                                          color: Color(0xFF16A34A),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Registered',
+                                          style: ExcelTypography.labelSm(
+                                            color: const Color(0xFF16A34A),
+                                          ).copyWith(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accent,
+                                    borderRadius: ExcelRadius.pill,
+                                  ),
+                                  child: Text(
+                                    'Register',
+                                    style: ExcelTypography.labelSm(
+                                      color: Colors.white,
+                                    ).copyWith(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),

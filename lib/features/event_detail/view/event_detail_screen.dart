@@ -7,20 +7,29 @@ import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_bloc.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_event.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_state.dart';
 import 'package:excelapp2025/features/event_detail/data/models/event_detail_model.dart';
+import 'package:excelapp2025/features/event_detail/data/models/team_result_models.dart';
 import 'package:excelapp2025/features/event_detail/data/repository/event_detail_repo.dart';
+import 'package:excelapp2025/features/event_detail/data/repository/team_result_repo.dart';
+import 'package:excelapp2025/features/event_detail/widgets/event_qr_sheet.dart';
+import 'package:excelapp2025/features/event_detail/widgets/event_results_card.dart';
+import 'package:excelapp2025/features/event_detail/widgets/team_registration_sheet.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
 import 'package:excelapp2025/features/profile/view/profile_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class EventDetailScreen extends StatelessWidget {
@@ -82,8 +91,10 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
   Widget build(BuildContext context) {
     final scheme = context.excelColors;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
+    return PredictiveBackWrapper(
+      onBack: () => Navigator.of(context).pop(),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
       body: BlocListener<EventDetailBloc, EventDetailState>(
         listener: (context, state) {
           if (state is RegistrationSuccess) {
@@ -132,8 +143,9 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
             if (loadedEvent == null && preview == null) {
               if (state is EventDetailLoading) {
                 return Center(
-                  child: CircularProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+                  child: ExcelMonochromeLoader(
+                    size: 68,
+                    color: scheme.primary,
                   ),
                 );
               }
@@ -172,7 +184,7 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
               eventId: id,
               name: name,
               icon: icon,
-              subtitle: '$category  •  Excel 2026',
+              subtitle: '${formatEventCategory(category)}  •  Excel 2026',
               typeLabel: eventType.isNotEmpty
                   ? eventType[0].toUpperCase() + eventType.substring(1)
                   : 'Event',
@@ -195,9 +207,18 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
               selectedTabIndex: _selectedTabIndex,
               onTabSelected: (i) => setState(() => _selectedTabIndex = i),
               isRegistered: isRegistered,
+              registrationData: loadedEvent?.registration,
               isLoading: isLoading,
               onRegister: () {
-                if (loadedEvent != null && regLink.isNotEmpty) {
+                if (isTeam) {
+                  showTeamRegistrationSheet(
+                    context,
+                    eventId: id,
+                    eventName: name,
+                    accent: accent,
+                    isAlreadyRegistered: isRegistered,
+                  );
+                } else if (loadedEvent != null && regLink.isNotEmpty) {
                   _launchRegistrationLink(context, regLink);
                 } else if (loadedEvent != null) {
                   context.read<EventDetailBloc>().add(
@@ -213,6 +234,7 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
             );
           },
         ),
+      ),
       ),
     );
   }
@@ -263,6 +285,7 @@ class _EventDetailSheetLayout extends StatefulWidget {
   final int selectedTabIndex;
   final ValueChanged<int> onTabSelected;
   final bool isRegistered;
+  final dynamic registrationData;
   final bool isLoading;
   final VoidCallback onRegister;
 
@@ -289,6 +312,7 @@ class _EventDetailSheetLayout extends StatefulWidget {
     required this.selectedTabIndex,
     required this.onTabSelected,
     required this.isRegistered,
+    this.registrationData,
     required this.isLoading,
     required this.onRegister,
   });
@@ -305,8 +329,17 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
   late final AnimationController _registerSweepController;
   double _sheetExtent = 0.58;
   bool _isDismissing = false;
+  double _tabDragDx = 0.0;
+  int _tabSlideDir = 1; // +1 = next tab (from right), -1 = prev tab (from left)
   bool _isPointerDown = false;
   bool _isSweepingRegister = false;
+  EventResultsResponse? _results;
+  bool _liveRegistered = false;
+  bool _isCheckingReg = true;
+  bool _isLoadingTeam = false;
+  bool _justCopied = false;
+  bool _teamExpanded = false;
+  Map<String, dynamic>? _teamDetails;
 
   @override
   void initState() {
@@ -314,8 +347,113 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     _sheetController.addListener(_onExtentChanged);
     _registerSweepController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 1200),
     );
+    // Hydrate synchronously in 0ms from SWR memory cache so repeat opens
+    // show Registered + Team Code instantly with zero spinner or refetch!
+    final cachedStatus =
+        TeamResultRepo.getCachedRegistrationStatus(widget.eventId);
+    final cachedTeamId = (cachedStatus?['teamId'] as int?) ??
+        _extractTeamId(widget.registrationData);
+    final cachedTeam = cachedTeamId != null
+        ? TeamResultRepo.getCachedTeamDetails(cachedTeamId)
+        : null;
+    if (cachedStatus != null) {
+      _liveRegistered = cachedStatus['registered'] == true || widget.isRegistered;
+      _teamDetails = cachedTeam;
+      _isCheckingReg = false;
+      _isLoadingTeam = false;
+    } else {
+      _liveRegistered = widget.isRegistered;
+    }
+    _loadResults();
+    if (cachedStatus == null ||
+        (_liveRegistered && widget.teamLabel == 'Team' && _teamDetails == null)) {
+      _loadRegistrationAndTeam();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _EventDetailSheetLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.registrationData != oldWidget.registrationData &&
+        widget.registrationData != null) {
+      _loadRegistrationAndTeam();
+    }
+  }
+
+  int? _extractTeamId(dynamic reg) {
+    if (reg is Map) {
+      final tid = reg['teamId'] ?? reg['TeamId'];
+      if (tid is num && tid > 0) return tid.toInt();
+      if (tid is String) {
+        final parsed = int.tryParse(tid);
+        if (parsed != null && parsed > 0) return parsed;
+      }
+      final teamObj = reg['team'];
+      if (teamObj is Map) {
+        final nestedId = teamObj['id'];
+        if (nestedId is num && nestedId > 0) return nestedId.toInt();
+      }
+    }
+    return null;
+  }
+
+  Future<void> _loadRegistrationAndTeam() async {
+    try {
+      final isTeamEvent = widget.teamLabel == 'Team';
+      final status = await TeamResultRepo.fetchRegistrationStatus(widget.eventId);
+      final isReg = status['registered'] == true || widget.isRegistered;
+      int? teamId = (status['teamId'] as int?) ??
+          _extractTeamId(widget.registrationData);
+
+      // Mirror Excel2025-Main: fall back to locally saved teamId when
+      // `GET /api/registration/{eventId}` returns only boolean `true`.
+      if (isReg && teamId == null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final stored = prefs.getInt('event_${widget.eventId}_teamId');
+          if (stored != null && stored > 0) teamId = stored;
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        setState(() {
+          _liveRegistered = isReg;
+          _isCheckingReg = false;
+          _isLoadingTeam = isReg && isTeamEvent && teamId != null && _teamDetails == null;
+        });
+      }
+
+      Map<String, dynamic>? team = _teamDetails;
+      if (isReg && teamId != null && teamId > 0) {
+        team = await TeamResultRepo.fetchTeamDetails(teamId);
+      }
+      if (mounted) {
+        setState(() {
+          _teamDetails = team;
+          _isLoadingTeam = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isCheckingReg = false;
+          _isLoadingTeam = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadResults() async {
+    try {
+      final res = await TeamResultRepo.fetchEventResults(widget.eventId);
+      if (mounted && res.results.isNotEmpty) {
+        setState(() => _results = res);
+      }
+    } catch (_) {
+      // Results may not be published yet.
+    }
   }
 
   void _onExtentChanged() {
@@ -336,8 +474,180 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     Navigator.of(context).pop();
   }
 
+  Future<void> _copyTeamCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    HapticFeedback.lightImpact();
+    if (!mounted) return;
+    setState(() => _justCopied = true);
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _justCopied = false);
+    });
+  }
+
+  Widget _buildExpandedTeamDrawer() {
+    final team = _teamDetails;
+    if (team == null) return const SizedBox.shrink();
+    final teamName = (team['name'] ?? 'Your Team').toString();
+    final teamCode = (team['id'] ?? '').toString();
+    final members = (team['members'] is List)
+        ? (team['members'] as List)
+        : const <dynamic>[];
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _justCopied
+              ? Colors.white.withValues(alpha: 0.72)
+              : Colors.white.withValues(alpha: 0.24),
+          width: _justCopied ? 1.3 : 0.9,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.groups_rounded, color: Colors.white, size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  teamName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ExcelTypography.flex(
+                    fontSize: 22,
+                    wght: 940,
+                    wdth: 116,
+                    rond: 100,
+                    slnt: -7,
+                    letterSpacing: -0.7,
+                    height: 1.0,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              if (teamCode.isNotEmpty)
+                GestureDetector(
+                  onTap: () => _copyTeamCode(teamCode),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _justCopied
+                          ? const Color(0xFF16A34A)
+                          : Colors.white,
+                      borderRadius: ExcelRadius.pill,
+                    ),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: Row(
+                        key: ValueKey('drawer-pill-$_justCopied'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _justCopied ? 'COPIED' : teamCode,
+                            style: ExcelTypography.labelSm(
+                              color: _justCopied
+                                  ? Colors.white
+                                  : widget.accent,
+                            ).copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _justCopied
+                                ? Icons.check_rounded
+                                : Icons.copy_rounded,
+                            size: 13,
+                            color: _justCopied ? Colors.white : widget.accent,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (members.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...members.map((m) {
+              final name = m is Map ? (m['name'] ?? 'Member').toString() : '$m';
+              final initials = name
+                  .trim()
+                  .split(RegExp(r'\s+'))
+                  .where((s) => s.isNotEmpty)
+                  .take(2)
+                  .map((s) => s[0].toUpperCase())
+                  .join();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.24),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.40),
+                          width: 1.0,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          initials.isEmpty ? 'M' : initials,
+                          style: ExcelTypography.flex(
+                            fontSize: 13,
+                            wght: 950,
+                            wdth: 118,
+                            rond: 100,
+                            slnt: -8,
+                            letterSpacing: -0.4,
+                            height: 1.0,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ExcelTypography.bodySm(color: Colors.white)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> _onRegisterTap() async {
-    if (widget.isLoading || _isSweepingRegister) return;
+    if (_isCheckingReg || widget.isLoading || _isSweepingRegister) return;
+    if (_liveRegistered || widget.isRegistered) {
+      if (widget.teamLabel == 'Team' && (_teamDetails != null || _isLoadingTeam)) {
+        HapticFeedback.selectionClick();
+        setState(() => _teamExpanded = !_teamExpanded);
+      }
+      return;
+    }
     setState(() => _isSweepingRegister = true);
     try {
       await _registerSweepController.forward(from: 0.0);
@@ -347,13 +657,19 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
         setState(() => _isSweepingRegister = false);
       }
     }
-    if (mounted) widget.onRegister();
+    if (mounted) {
+      widget.onRegister();
+      // Refresh live registration & team details once the user finishes registering.
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) _loadRegistrationAndTeam();
+      });
+    }
   }
 
   void _onHandleDragUpdate(DragUpdateDetails details, double screenH) {
     if (!_sheetController.isAttached) return;
     final next = (_sheetController.size - details.delta.dy / screenH)
-        .clamp(0.0, 0.94);
+        .clamp(0.0, 1.0);
     _sheetController.jumpTo(next);
   }
 
@@ -365,7 +681,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       _dismiss(fromDrag: true);
     } else if (vel < -450 || size > 0.74) {
       _sheetController.animateTo(
-        0.94,
+        1.0,
         duration: const Duration(milliseconds: 360),
         curve: const Cubic(0.05, 0.7, 0.1, 1.0),
       );
@@ -406,12 +722,19 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             : Container(
                 width: size,
                 height: size,
-                color: widget.accent.withValues(alpha: 0.16),
-                child: Icon(Icons.event_rounded, color: widget.accent, size: 18),
+                color: Colors.black,
+                child: const Icon(
+                  Icons.event_rounded,
+                  color: Colors.white54,
+                  size: 18,
+                ),
               );
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: child,
+      child: ColoredBox(
+        color: Colors.black,
+        child: child,
+      ),
     );
   }
 
@@ -422,8 +745,8 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final screenH = MediaQuery.sizeOf(context).height;
 
-    // Sheet extent 0.58 (resting below hero) -> 0.94 (expanded full sheet)
-    final expandT = ((_sheetExtent - 0.58) / (0.94 - 0.58)).clamp(0.0, 1.0);
+    // Sheet extent 0.58 (resting below hero) -> 1.0 (true fullscreen sheet)
+    final expandT = ((_sheetExtent - 0.58) / (1.0 - 0.58)).clamp(0.0, 1.0);
     final heroFade = (1.0 - expandT * 1.4).clamp(0.0, 1.0);
     final compactHeaderT = ((expandT - 0.55) / 0.45).clamp(0.0, 1.0);
     final heroHeight = screenH * 0.46;
@@ -459,9 +782,9 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
               duration: const Duration(milliseconds: 280),
               curve: const Cubic(0.22, 1.0, 0.36, 1.0),
             );
-          } else if (s >= 0.56 && s < 0.92 && s != 0.58) {
+          } else if (s >= 0.56 && s < 0.98 && s != 0.58) {
             _sheetController.animateTo(
-              s > 0.74 ? 0.94 : 0.58,
+              s > 0.76 ? 1.0 : 0.58,
               duration: const Duration(milliseconds: 280),
               curve: const Cubic(0.22, 1.0, 0.36, 1.0),
             );
@@ -482,6 +805,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           final heroPhoto = Stack(
             fit: StackFit.expand,
             children: [
+              const ColoredBox(color: Colors.black),
               if (widget.icon.startsWith('assets/'))
                 Image.asset(
                   widget.icon,
@@ -495,16 +819,6 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                   height: double.infinity,
                   fit: BoxFit.cover,
                   borderRadius: BorderRadius.zero,
-                )
-              else
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [widget.accent, const Color(0xFF1A1020)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
                 ),
               const DecoratedBox(
                 decoration: BoxDecoration(
@@ -574,19 +888,59 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             child: Opacity(
               opacity: (heroFade * riseT * (1.0 - pullDownT)).clamp(0.0, 1.0),
               child: Material(
-                color: Colors.white.withValues(alpha: 0.88),
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF26242E).withValues(alpha: 0.88)
+                    : Colors.white.withValues(alpha: 0.88),
                 shape: const CircleBorder(),
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: _dismiss,
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 42,
                     height: 42,
                     child: Center(
                       child: Icon(
                         Icons.chevron_left_rounded,
-                        color: Color(0xFF1C1B22),
+                        color: scheme.onSurface,
                         size: 26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Top-right circular frosted QR share button (encodes excelmec.org event/team link)
+        if (heroFade > 0.05)
+          Positioned(
+            right: ExcelSpacing.pageMargin,
+            top: topPad + 10,
+            child: Opacity(
+              opacity: (heroFade * riseT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+              child: Material(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF26242E).withValues(alpha: 0.88)
+                    : Colors.white.withValues(alpha: 0.88),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => showEventQrDialog(
+                    context,
+                    eventId: widget.eventId,
+                    eventName: widget.name,
+                    accent: widget.accent,
+                    teamCode: _teamDetails?['id']?.toString(),
+                  ),
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedQrCode,
+                        color: scheme.onSurface,
+                        size: 20,
+                        strokeWidth: 2.1,
                       ),
                     ),
                   ),
@@ -766,9 +1120,9 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           controller: _sheetController,
           initialChildSize: 0.58,
           minChildSize: 0.0,
-          maxChildSize: 0.94,
+          maxChildSize: 1.0,
           snap: true,
-          snapSizes: const [0.58, 0.94],
+          snapSizes: const [0.58, 1.0],
           builder: (context, scrollController) {
             return ClipRRect(
               borderRadius: BorderRadius.only(
@@ -790,6 +1144,8 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            // Smoothly respect status bar when sheet covers 100% height
+                            SizedBox(height: topPad * expandT),
                             const SizedBox(height: 12),
                             Center(
                               child: Container(
@@ -801,35 +1157,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                 ),
                               ),
                             ),
-                            if (compactHeaderT > 0.02)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  ExcelSpacing.pageMargin,
-                                  10,
-                                  ExcelSpacing.pageMargin,
-                                  4,
-                                ),
-                                child: Opacity(
-                                  opacity: compactHeaderT,
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      _buildMiniThumb(34),
-                                      IconButton(
-                                        icon: Icon(
-                                          Icons.close_rounded,
-                                          color: scheme.onSurfaceVariant,
-                                          size: 22,
-                                        ),
-                                        onPressed: _dismiss,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            else
-                              const SizedBox(height: 10),
+                            const SizedBox(height: 8),
                           ],
                         ),
                       ),
@@ -839,14 +1167,30 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                           physics: const BouncingScrollPhysics(),
                           padding: EdgeInsets.fromLTRB(
                             ExcelSpacing.pageMargin,
-                            compactHeaderT > 0.3 ? 6 : 16,
+                            compactHeaderT > 0.3 ? 8 : 14,
                             ExcelSpacing.pageMargin,
                             bottomPad + 96,
                           ),
                           children: [
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                // Smoothly reveal mini event logo inline to the LEFT of the title
+                                if (compactHeaderT > 0.02)
+                                  ClipRect(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: compactHeaderT,
+                                      child: Opacity(
+                                        opacity: compactHeaderT,
+                                        child: Padding(
+                                          padding:
+                                              const EdgeInsets.only(right: 12),
+                                          child: _buildMiniThumb(38),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -1065,26 +1409,91 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                             const SizedBox(height: 20),
 
                             GestureDetector(
-                              behavior: HitTestBehavior.translucent,
+                              behavior: HitTestBehavior.opaque,
+                              onHorizontalDragStart: (_) {
+                                setState(() => _tabDragDx = 0.0);
+                              },
+                              onHorizontalDragUpdate: (d) {
+                                final next = (_tabDragDx + d.delta.dx)
+                                    .clamp(-140.0, 140.0);
+                                setState(() => _tabDragDx = next);
+                              },
+                              onHorizontalDragCancel: () {
+                                setState(() => _tabDragDx = 0.0);
+                              },
                               onHorizontalDragEnd: (details) {
                                 final vx = details.primaryVelocity ?? 0.0;
-                                if (vx < -280 && widget.selectedTabIndex < 3) {
-                                  widget.onTabSelected(
-                                    widget.selectedTabIndex + 1,
-                                  );
-                                } else if (vx > 280 &&
+                                final dx = _tabDragDx;
+                                int? target;
+                                if ((vx < -140 || dx < -42) &&
+                                    widget.selectedTabIndex < 3) {
+                                  target = widget.selectedTabIndex + 1;
+                                } else if ((vx > 140 || dx > 42) &&
                                     widget.selectedTabIndex > 0) {
-                                  widget.onTabSelected(
-                                    widget.selectedTabIndex - 1,
-                                  );
+                                  target = widget.selectedTabIndex - 1;
+                                }
+                                setState(() {
+                                  _tabDragDx = 0.0;
+                                  if (target != null) {
+                                    _tabSlideDir =
+                                        target > widget.selectedTabIndex
+                                            ? 1
+                                            : -1;
+                                  }
+                                });
+                                if (target != null) {
+                                  HapticFeedback.selectionClick();
+                                  widget.onTabSelected(target);
                                 }
                               },
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                switchInCurve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                                child: KeyedSubtree(
-                                  key: ValueKey('tab-${widget.selectedTabIndex}'),
-                                  child: _buildTabBody(context),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: double.infinity,
+                                  minHeight:
+                                      MediaQuery.sizeOf(context).height * 0.48,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Transform.translate(
+                                    offset: Offset(_tabDragDx * 0.28, 0),
+                                    child: Opacity(
+                                      opacity: (1.0 -
+                                              (_tabDragDx.abs() / 220.0) * 0.35)
+                                          .clamp(0.65, 1.0),
+                                      child: AnimatedSwitcher(
+                                        duration:
+                                            const Duration(milliseconds: 240),
+                                        switchInCurve:
+                                            const Cubic(0.22, 1.0, 0.36, 1.0),
+                                        switchOutCurve: Curves.easeIn,
+                                        transitionBuilder: (child, anim) {
+                                          final isIncoming = child.key ==
+                                              ValueKey(
+                                                'tab-${widget.selectedTabIndex}',
+                                              );
+                                          final beginX = isIncoming
+                                              ? _tabSlideDir * 0.08
+                                              : -_tabSlideDir * 0.08;
+                                          return SlideTransition(
+                                            position: Tween<Offset>(
+                                              begin: Offset(beginX, 0),
+                                              end: Offset.zero,
+                                            ).animate(anim),
+                                            child: FadeTransition(
+                                              opacity: anim,
+                                              child: child,
+                                            ),
+                                          );
+                                        },
+                                        child: KeyedSubtree(
+                                          key: ValueKey(
+                                            'tab-${widget.selectedTabIndex}',
+                                          ),
+                                          child: _buildTabBody(context),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1114,15 +1523,72 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
               child: Transform.translate(
                 offset: Offset(0, (1.0 - riseT) * 48),
                 child: ClipRRect(
-                  borderRadius: ExcelRadius.pill,
-                  child: Material(
-                    color: widget.accent,
-                    borderRadius: ExcelRadius.pill,
-                    elevation: 0,
-                    child: InkWell(
-                      borderRadius: ExcelRadius.pill,
-                      onTap: widget.isLoading ? null : _onRegisterTap,
-                      child: Stack(
+                  borderRadius: BorderRadius.circular(
+                    _teamExpanded ? 30.0 : 38.0,
+                  ),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: _teamExpanded ? 28 : 0,
+                      sigmaY: _teamExpanded ? 28 : 0,
+                    ),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      decoration: BoxDecoration(
+                        color: _teamExpanded
+                            ? widget.accent.withValues(alpha: 0.78)
+                            : widget.accent,
+                        borderRadius: BorderRadius.circular(
+                          _teamExpanded ? 30.0 : 38.0,
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: _teamExpanded ? 0.32 : 0.0,
+                          ),
+                          width: 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: widget.accent.withValues(alpha: 0.32),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                            spreadRadius: -4,
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Expressive upward-expanding Team Drawer inside the bottom pill!
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 300),
+                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                        alignment: Alignment.bottomCenter,
+                        child: _teamExpanded
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  4,
+                                ),
+                                child: _isLoadingTeam && _teamDetails == null
+                                    ? _TeamDetailsSkeleton(accent: Colors.white)
+                                    : _buildExpandedTeamDrawer(),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(
+                            _teamExpanded ? 24.0 : 38.0,
+                          ),
+                          onTap: (widget.isLoading || _isCheckingReg)
+                              ? null
+                              : _onRegisterTap,
+                          child: Stack(
                         children: [
                           // Smooth left-to-right liquid color sweep on tap
                           if (_isSweepingRegister)
@@ -1164,9 +1630,15 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.isRegistered
-                                  ? 'REGISTERED'
-                                  : 'REGISTER NOW',
+                              _isCheckingReg
+                                  ? 'CHECKING STATUS…'
+                                  : (_liveRegistered || widget.isRegistered)
+                                      ? (_teamDetails != null
+                                          ? 'TEAM CODE: ${_teamDetails!['id']}'
+                                          : (_isLoadingTeam
+                                              ? 'LOADING TEAM…'
+                                              : 'REGISTERED'))
+                                      : 'REGISTER NOW',
                               style: ExcelTypography.flex(
                                 fontSize: lerpDouble(18.0, 22.0, expandT)!,
                                 wght: 920,
@@ -1180,9 +1652,19 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${widget.feeLabel == '₹0' ? 'Entry Free' : 'Fee ${widget.feeLabel}'}  •  ${widget.prizeLabel} Pool',
+                              _isCheckingReg
+                                  ? 'Verifying registration details'
+                                  : (_liveRegistered || widget.isRegistered)
+                                      ? (_teamDetails != null
+                                          ? (_teamExpanded
+                                              ? 'Tap to collapse team'
+                                              : '${_teamDetails!['name'] ?? 'Your Team'}  •  Tap to view team')
+                                          : (_isLoadingTeam
+                                              ? 'Fetching your team code & members…'
+                                              : 'You are registered for this event'))
+                                      : '${widget.feeLabel == '₹0' ? 'Entry Free' : 'Fee ${widget.feeLabel}'}  •  ${widget.prizeLabel} Pool',
                               style: ExcelTypography.labelSm(
-                                color: Colors.white.withValues(alpha: 0.88),
+                                color: Colors.white.withValues(alpha: 0.90),
                               ).copyWith(
                                 fontSize: lerpDouble(11.5, 12.5, expandT)!,
                               ),
@@ -1190,6 +1672,42 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                           ],
                         ),
                       ),
+                      if ((_liveRegistered || widget.isRegistered) &&
+                          _teamDetails != null) ...[
+                        GestureDetector(
+                          onTap: () {
+                            final code = _teamDetails?['id']?.toString() ?? '';
+                            if (code.isNotEmpty) _copyTeamCode(code);
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            width: lerpDouble(46.0, 52.0, expandT)!,
+                            height: lerpDouble(46.0, 52.0, expandT)!,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _justCopied
+                                  ? const Color(0xFF16A34A)
+                                  : Colors.white.withValues(alpha: 0.24),
+                            ),
+                            child: Center(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                transitionBuilder: (child, anim) =>
+                                    ScaleTransition(scale: anim, child: child),
+                                child: Icon(
+                                  _justCopied
+                                      ? Icons.check_rounded
+                                      : Icons.copy_rounded,
+                                  key: ValueKey('quick-copy-$_justCopied'),
+                                  color: Colors.white,
+                                  size: lerpDouble(20.0, 22.0, expandT)!,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Container(
                         width: lerpDouble(46.0, 52.0, expandT)!,
                         height: lerpDouble(46.0, 52.0, expandT)!,
@@ -1198,7 +1716,9 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                           color: Colors.white,
                         ),
                         child: Center(
-                          child: widget.isLoading
+                          child: (widget.isLoading ||
+                                  _isCheckingReg ||
+                                  _isLoadingTeam)
                               ? SizedBox(
                                   width: 18,
                                   height: 18,
@@ -1207,10 +1727,24 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                     color: widget.accent,
                                   ),
                                 )
-                              : Icon(
-                                  Icons.arrow_forward_rounded,
-                                  color: widget.accent,
-                                  size: lerpDouble(22.0, 24.0, expandT)!,
+                              : AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  transitionBuilder: (child, anim) =>
+                                      ScaleTransition(scale: anim, child: child),
+                                  child: Icon(
+                                    (_liveRegistered || widget.isRegistered)
+                                        ? (_teamDetails != null
+                                            ? (_teamExpanded
+                                                ? Icons.keyboard_arrow_down_rounded
+                                                : Icons.keyboard_arrow_up_rounded)
+                                            : Icons.check_rounded)
+                                        : Icons.arrow_forward_rounded,
+                                    key: ValueKey(
+                                      'cta-icon-$_teamExpanded-$_liveRegistered-${_teamDetails != null}',
+                                    ),
+                                    color: widget.accent,
+                                    size: lerpDouble(22.0, 24.0, expandT)!,
+                                  ),
                                 ),
                         ),
                       ),
@@ -1221,10 +1755,14 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
+        ),
+      ),
+      ),
+      ),
         ),
             ],
           );
@@ -1261,12 +1799,10 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
         caseSensitive: false,
       );
       final widgets = <Widget>[];
-      int stepNum = 0;
 
       for (final line in items) {
         final isHeading = line.length <= 42 && headingRegex.hasMatch(line);
         if (isHeading) {
-          stepNum = 0;
           if (widgets.isNotEmpty) {
             widgets.add(const SizedBox(height: 8));
           }
@@ -1287,28 +1823,20 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             ),
           );
         } else {
-          stepNum++;
           widgets.add(
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: widget.accent.withValues(alpha: 0.14),
-                    ),
-                    child: Center(
-                      child: Text(
-                        '$stepNum',
-                        style: ExcelTypography.labelSm(color: widget.accent)
-                            .copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: widget.accent,
                       ),
                     ),
                   ),
@@ -1419,6 +1947,13 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             color: scheme.onSurfaceVariant,
           ).copyWith(height: 1.55),
         ),
+        if (_results != null && _results!.results.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          EventResultsCard(
+            data: _results!,
+            accent: widget.accent,
+          ),
+        ],
       ],
     );
   }
@@ -1676,6 +2211,94 @@ class _MarqueeTextState extends State<_MarqueeText> {
         softWrap: false,
         style: widget.style,
       ),
+    );
+  }
+}
+
+/// Pulsing translucent skeleton placeholder matching the expanded Team drawer.
+class _TeamDetailsSkeleton extends StatefulWidget {
+  final Color accent;
+
+  const _TeamDetailsSkeleton({required this.accent});
+
+  @override
+  State<_TeamDetailsSkeleton> createState() => _TeamDetailsSkeletonState();
+}
+
+class _TeamDetailsSkeletonState extends State<_TeamDetailsSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        final alpha = 0.14 + 0.14 * _pulse.value;
+        final bar = widget.accent.withValues(alpha: alpha);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 132,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: bar,
+                    borderRadius: ExcelRadius.pill,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  width: 72,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: bar,
+                    borderRadius: ExcelRadius.pill,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(color: bar, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  width: 116,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: bar,
+                    borderRadius: ExcelRadius.pill,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+        );
+      },
     );
   }
 }

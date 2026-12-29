@@ -162,7 +162,7 @@ class _CachedImageState extends State<CachedImage> {
           Container(
             width: widget.width,
             height: widget.height,
-            color: Colors.white.withOpacity(0.1),
+            color: Colors.black,
             child: const Center(
               child: SizedBox(
                 width: 20,
@@ -181,21 +181,24 @@ class _CachedImageState extends State<CachedImage> {
             width: widget.width,
             height: widget.height,
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.1),
+              color: Colors.black,
               borderRadius: widget.borderRadius,
             ),
             child: const Icon(
-              Icons.image_not_supported,
+              Icons.event_rounded,
               color: Colors.white54,
-              size: 30,
+              size: 28,
             ),
           );
     } else {
-      child = Image.memory(
-        _imageBytes!,
-        width: widget.width,
-        height: widget.height,
-        fit: widget.fit,
+      child = ColoredBox(
+        color: Colors.black,
+        child: Image.memory(
+          _imageBytes!,
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+        ),
       );
     }
 

@@ -1,21 +1,25 @@
+import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/theme_cubit.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/pull_to_search_indicator.dart';
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
-import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
+import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
+import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
+import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
+import 'package:excelapp2025/features/profile/data/models/profile_model.dart';
 import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
-import 'package:excelapp2025/features/profile/view/profile_signin.dart';
 import 'package:excelapp2025/features/profile/view/show_profile.dart';
-import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
-import 'package:excelapp2025/core/favorites/favorites_event.dart';
-import 'package:excelapp2025/core/favorites/favorites_state.dart';
-import 'package:excelapp2025/core/services/image_cache_service.dart';
+import 'package:excelapp2025/features/profile/widgets/dialogue_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
-
-import '../bloc/profile_bloc.dart';
-import '../widgets/dialogue_sheet.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 class ProfileScreenMainView extends StatefulWidget {
   const ProfileScreenMainView({super.key});
@@ -25,591 +29,1339 @@ class ProfileScreenMainView extends StatefulWidget {
 }
 
 class _ProfileScreenMainViewState extends State<ProfileScreenMainView> {
-  bool _isCreatingAccount = false;
+  void _confirmLogout(BuildContext context) {
+    showModalBottomSheet<void>(
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.16),
+      context: context,
+      builder: (sheetCtx) => PredictiveBackWrapper(
+        onBack: () => Navigator.of(sheetCtx).pop(),
+        child: DialogueSheet(
+          title: 'Sign out?',
+          description:
+              'Are you sure you want to sign out of your Excel 2026 account?',
+          primaryActionText: 'Sign Out',
+          secondaryActionText: 'Cancel',
+          onPrimaryAction: () {
+            context.read<ProfileBloc>().add(LogoutProfileRoutine());
+            Navigator.of(sheetCtx).pop();
+          },
+          onSecondaryAction: () => Navigator.of(sheetCtx).pop(),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+
     return BlocBuilder<ProfileBloc, ProfileState>(
       builder: (context, state) {
         if (state is ProfileLoading) {
-          return const Center(child: CircularProgressIndicator());
-        } else if (state is ProfileLoaded) {
-          _isCreatingAccount =
-              state.profileModel.institutionName == 'Unknown' ||
-              state.profileModel.gender == 'Not Specified' ||
-              state.profileModel.mobileNumber == 'Not Provided';
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Image(
-                image: Image.asset(
-                  'assets/images/profile_background.png',
-                ).image,
-                fit: BoxFit.cover,
-              ),
-              Positioned.fill(
-                child: Container(color: Colors.black.withAlpha(100)),
-              ),
-              SafeArea(
-                child: _isCreatingAccount
-                    ? Padding(
-                        padding: const EdgeInsets.all(40.0),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          spacing: 30.0,
-                          children: [
-                            Text(
-                              "Complete Your Profile",
-                              style: GoogleFonts.mulish(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              "Looks like your profile is incomplete. To get the best experience, please complete your profile by providing the necessary details.",
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.mulish(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white,
-                                height: 1.5,
-                              ),
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              spacing: 5.0,
-                              children: [
-                                ProfileGradientButton(
-                                  icon: Icons.person_outline,
-                                  title: "Complete Your Profile",
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => BlocProvider.value(
-                                          value: context.read<ProfileBloc>(),
-                                          child: CreateAccScreen(
-                                            mode: CreateAccMode.CREATE,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                IconButton(
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: Colors.transparent,
-                                    shape: CircleBorder(
-                                      side: BorderSide(
-                                        color: Colors.white,
-                                        width: 1.0,
-                                      ),
-                                    ),
-                                    padding: EdgeInsets.all(10.0),
-                                  ),
-                                  onPressed: () {
-                                    showModalBottomSheet(
-                                      backgroundColor: Colors.transparent,
-                                      context: context,
-                                      builder: (_) {
-                                        return DialogueSheet(
-                                          title: 'Confirm Logout',
-                                          description:
-                                              'Are you sure you want to logout?',
-                                          primaryActionText: 'Yes',
-                                          secondaryActionText: 'No',
-                                          onPrimaryAction: () {
-                                            context.read<ProfileBloc>().add(
-                                              LogoutProfileRoutine(),
-                                            );
-                                            Navigator.of(context).pop();
-                                          },
-                                          onSecondaryAction: () {
-                                            Navigator.of(context).pop();
-                                          },
-                                        );
-                                      },
-                                    );
-                                  },
-                                  icon: Icon(
-                                    Icons.logout_outlined,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      )
-                    : BasicProfileDetails(
-                        name: state.profileModel.name,
-                        institutionName: state.profileModel.institutionName,
-                        picture: state.profileModel.picture,
-                        registeredEvents: state.profileModel.registeredEvents,
-                      ),
-              ),
-            ],
-          );
-        } else if (state is ProfileError) {
           return Center(
-            child: Column(
-              children: [
-                Text(state.message),
-                ElevatedButton(
-                  onPressed: () {
-                    context.read<ProfileBloc>().add(LoadProfileData());
-                  },
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          );
-        } else {
-          return Center(
-            child: ElevatedButton(
-              onPressed: () {
-                context.read<ProfileBloc>().add(LoadProfileData());
-              },
-              child: const Text('Load Profile'),
+            child: ExcelMonochromeLoader(
+              size: 68,
+              color: scheme.primary,
             ),
           );
         }
+
+        if (state is ProfileLoaded) {
+          final isIncomplete =
+              state.profileModel.institutionName == 'Unknown' ||
+                  state.profileModel.institutionName == 'Unknown Institution' ||
+                  state.profileModel.gender == 'Not Specified' ||
+                  state.profileModel.mobileNumber == 'Not Provided';
+
+          if (isIncomplete) {
+            return SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  ExcelSpacing.pageMargin,
+                  24,
+                  ExcelSpacing.pageMargin,
+                  bottomPad + 104,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        _FrostedCircleIcon(
+                          icon: HugeIcons.strokeRoundedLogout03,
+                          onTap: () => _confirmLogout(context),
+                        ),
+                      ],
+                    ),
+                    const Spacer(flex: 2),
+                    HugeIcon(
+                      icon: HugeIcons.strokeRoundedUserEdit01,
+                      color: scheme.primary,
+                      size: 40,
+                      strokeWidth: 2.2,
+                    ),
+                    const SizedBox(height: 22),
+                    Text(
+                      'COMPLETE\nYOUR PROFILE',
+                      style: ExcelTypography.flex(
+                        fontSize: 44,
+                        wght: 950,
+                        wdth: 118,
+                        rond: 100,
+                        slnt: -9,
+                        letterSpacing: -1.8,
+                        height: 0.94,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Add your college and contact details once to unlock one-tap registrations and your Excel 2026 event pass.',
+                      style: ExcelTypography.bodyMd(
+                        color: scheme.onSurfaceVariant,
+                      ).copyWith(fontSize: 16, height: 1.48),
+                    ),
+                    const Spacer(flex: 3),
+                    Material(
+                      color: scheme.primary,
+                      borderRadius: ExcelRadius.pill,
+                      child: InkWell(
+                        borderRadius: ExcelRadius.pill,
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BlocProvider.value(
+                                value: context.read<ProfileBloc>(),
+                                child: const CreateAccScreen(
+                                  mode: CreateAccMode.CREATE,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                        child: SizedBox(
+                          height: 60,
+                          width: double.infinity,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Complete Profile',
+                                style: ExcelTypography.flex(
+                                  fontSize: 18,
+                                  wght: 860,
+                                  wdth: 108,
+                                  rond: 95,
+                                  slnt: -3,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const HugeIcon(
+                                icon: HugeIcons.strokeRoundedArrowRight02,
+                                color: Colors.white,
+                                size: 22,
+                                strokeWidth: 2.2,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return BasicProfileDetails(
+            profile: state.profileModel,
+            onLogout: () => _confirmLogout(context),
+          );
+        }
+
+        if (state is ProfileError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: ExcelSpacing.pageMargin,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedWifiOff01,
+                    size: 52,
+                    color: scheme.primary,
+                    strokeWidth: 1.8,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    state.message,
+                    textAlign: TextAlign.center,
+                    style: ExcelTypography.bodyMd(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    onPressed: () =>
+                        context.read<ProfileBloc>().add(LoadProfileData()),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Center(
+          child: ElevatedButton(
+            onPressed: () => context.read<ProfileBloc>().add(LoadProfileData()),
+            child: const Text('Load Profile'),
+          ),
+        );
       },
     );
   }
 }
 
+class _FrostedCircleIcon extends StatelessWidget {
+  final List<List<dynamic>> icon;
+  final VoidCallback onTap;
+
+  const _FrostedCircleIcon({
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: isDark
+          ? const Color(0xFF201F26).withValues(alpha: 0.84)
+          : Colors.white.withValues(alpha: 0.88),
+      shape: CircleBorder(
+        side: BorderSide(
+          color: (isDark ? Colors.white : Colors.black).withValues(
+            alpha: isDark ? 0.14 : 0.08,
+          ),
+          width: 0.8,
+        ),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(
+            child: HugeIcon(
+              icon: icon,
+              color: scheme.onSurface,
+              size: 18,
+              strokeWidth: 1.9,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class BasicProfileDetails extends StatefulWidget {
-  final String name;
-  final String institutionName;
-  final String picture;
-  final List<EventModel> registeredEvents;
+  final ProfileModel profile;
+  final VoidCallback onLogout;
 
   const BasicProfileDetails({
     super.key,
-    required this.name,
-    required this.institutionName,
-    required this.picture,
-    required this.registeredEvents,
+    required this.profile,
+    required this.onLogout,
   });
 
   @override
   State<BasicProfileDetails> createState() => _BasicProfileDetailsState();
 }
 
-class _BasicProfileDetailsState extends State<BasicProfileDetails>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _BasicProfileDetailsState extends State<BasicProfileDetails> {
+  int _tabIndex = 0;
+  bool _isExpanded = false;
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
+  String _searchQuery = '';
+  bool _isSearchFocused = false;
+  bool _pullSearchArmed = false;
+  int _lastFocusTick = 0;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _lastFocusTick = context.read<IndexCubit>().state.exploreSearchFocusTick;
+    _searchFocusNode.addListener(_onSearchFocusChanged);
+  }
+
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    final focused = _searchFocusNode.hasFocus;
+    if (focused != _isSearchFocused) {
+      setState(() {
+        _isSearchFocused = focused;
+        if (focused && _isExpanded) _isExpanded = false;
+      });
+    }
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _searchFocusNode.removeListener(_onSearchFocusChanged);
+    _scrollController.dispose();
+    _searchController.dispose();
+    _pullSearchProgress.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisAlignment: MainAxisAlignment.start,
-      spacing: 10.0,
-      children: [
-        //TODO : that black semi-transparent box behind the logout button & profile picture
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton.filledTonal(
-              //TODO : logout functionality
-              onPressed: () {
-                showModalBottomSheet(
-                  backgroundColor: Colors.transparent,
-                  context: context,
-                  builder: (_) {
-                    return DialogueSheet(
-                      title: 'Confirm Logout',
-                      description: 'Are you sure you want to logout?',
-                      primaryActionText: 'Yes',
-                      secondaryActionText: 'No',
-                      onPrimaryAction: () {
-                        context.read<ProfileBloc>().add(LogoutProfileRoutine());
-                        Navigator.of(context).pop();
-                      },
-                      onSecondaryAction: () {
-                        Navigator.of(context).pop();
-                      },
-                    );
-                  },
-                );
-              },
-              iconSize: 16.0,
-              padding: EdgeInsets.all(10.0),
-              icon: const Icon(Icons.logout, color: Colors.black),
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.white.withAlpha(180),
-              ),
-            ),
-          ],
+  void _focusSearch() {
+    HapticFeedback.selectionClick();
+    if (_isExpanded) {
+      setState(() => _isExpanded = false);
+    }
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
+  }
+
+  List<EventModel> _filterEvents(List<EventModel> source) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((e) {
+      return e.name.toLowerCase().contains(q) ||
+          e.venue.toLowerCase().contains(q) ||
+          e.category.toLowerCase().contains(q) ||
+          e.eventType.toLowerCase().contains(q) ||
+          e.about.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  void _openEdit() {
+    HapticFeedback.lightImpact();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BlocProvider.value(
+          value: context.read<ProfileBloc>(),
+          child: const CreateAccScreen(mode: CreateAccMode.UPDATE),
         ),
-        GestureDetector(
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => BlocProvider.value(
-                  value: context.read<ProfileBloc>(),
-                  child: ShowProfileView(),
+      ),
+    );
+  }
+
+  void _showProfileQr() {
+    HapticFeedback.lightImpact();
+    showProfileQrDialog(
+      context,
+      widget.profile.id.toString(),
+      widget.profile.name,
+    );
+  }
+
+  Widget _buildBannerAvatar(ColorScheme scheme) {
+    final initials = widget.profile.name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .take(2)
+        .map((s) => s[0].toUpperCase())
+        .join();
+    final hasNetImage = widget.profile.picture.startsWith('http');
+
+    return Container(
+      width: 78,
+      height: 78,
+      padding: const EdgeInsets.all(3.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF201F26)
+            : Colors.white,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F1F1228),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: hasNetImage
+            ? Image.network(
+                widget.profile.picture,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    _initialsFallback(scheme, initials),
+              )
+            : _initialsFallback(scheme, initials),
+      ),
+    );
+  }
+
+  Widget _initialsFallback(ColorScheme scheme, String initials) {
+    return Container(
+      color: scheme.primary.withValues(alpha: 0.12),
+      child: Center(
+        child: Text(
+          initials.isEmpty ? 'E' : initials,
+          style: ExcelTypography.flex(
+            fontSize: 25,
+            wght: 920,
+            wdth: 112,
+            rond: 100,
+            color: scheme.primary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statColumn(String value, String label, ColorScheme scheme) {
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: ExcelTypography.flex(
+              fontSize: 19,
+              wght: 900,
+              wdth: 108,
+              rond: 90,
+              color: scheme.onSurface,
+              tabularNums: true,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            label,
+            style: ExcelTypography.labelSm(
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+            ).copyWith(fontSize: 11.5, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileDetailRow(
+    List<List<dynamic>> icon,
+    String label,
+    String value,
+    ColorScheme scheme, {
+    int maxLines = 1,
+    bool showDivider = true,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 28,
+                child: Center(
+                  child: HugeIcon(
+                    icon: icon,
+                    size: 21,
+                    color: scheme.primary,
+                    strokeWidth: 2.1,
+                  ),
                 ),
               ),
-            );
-          },
-          child: CircleAvatar(
-            radius: 65,
-            backgroundImage: Image.network(widget.picture).image,
-          ),
-        ),
-        Text(
-          widget.name,
-          style: GoogleFonts.mulish(
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        Text(
-          widget.institutionName,
-          style: GoogleFonts.mulish(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: Colors.white,
-            height: 1.5,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        TabBar(
-          controller: _tabController,
-          //TODO : make indicator gradient like in design
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white.withAlpha(150),
-          labelStyle: GoogleFonts.mulish(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-          dividerColor: Colors.transparent,
-          tabs: [
-            Tab(text: 'Registered'),
-            Tab(text: 'Favorites'),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              //TODO : MAP Events from backend
-              widget.registeredEvents.length == 0
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.person_outline,
-                            size: 64,
-                            color: Colors.white.withOpacity(0.5),
-                          ),
-                          SizedBox(height: 16),
-                          Text(
-                            'No Registered Events',
-                            style: GoogleFonts.mulish(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withOpacity(0.7),
-                            ),
-                          ),
-                          SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 40),
-                            child: Text(
-                              'Register for events from the Discover or Calendar screens to see them here',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.mulish(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withOpacity(0.5),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: widget.registeredEvents.length,
-                      itemBuilder: (context, index) {
-                        final event = widget.registeredEvents[index];
-                        return EventCard(
-                          title: event.name,
-                          description: event.about,
-                          date: DateFormat('MMM dd').format(event.datetime),
-                          imageUrl: event.icon,
-                          eventId: event.id,
-                          isRegistered: true,
-                        );
-                      },
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: ExcelTypography.labelSm(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
+                      ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
                     ),
-              BlocBuilder<FavoritesBloc, FavoritesState>(
-                builder: (context, favState) {
-                  final favoriteIds = favState.favoriteIds;
-
-                  if (favoriteIds.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.favorite_border,
-                            size: 64,
-                            color: Colors.white.withOpacity(0.5),
-                          ),
-                          SizedBox(height: 16),
-                          Text(
-                            'No Favorite Events',
-                            style: GoogleFonts.mulish(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withOpacity(0.7),
-                            ),
-                          ),
-                          SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 40),
-                            child: Text(
-                              'Start adding events to your favorites from Discover or Calendar screens',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.mulish(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withOpacity(0.5),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  // Filter registered events that are in favorites
-                  final favoriteEvents =
-                      (context.read<DiscoverBloc>().state as DiscoverLoaded)
-                          .events
-                          .where((event) => favoriteIds.contains(event.id))
-                          .toList();
-
-                  if (favoriteEvents.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.favorite_border,
-                            size: 64,
-                            color: Colors.white.withOpacity(0.5),
-                          ),
-                          SizedBox(height: 16),
-                          Text(
-                            'No Favorite Events',
-                            style: GoogleFonts.mulish(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withOpacity(0.7),
-                            ),
-                          ),
-                          SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 40),
-                            child: Text(
-                              'Start adding events to your favorites from Discover or Calendar screens',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.mulish(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withOpacity(0.5),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    itemCount: favoriteEvents.length,
-                    itemBuilder: (context, index) {
-                      final event = favoriteEvents[index];
-                      return EventCard(
-                        title: event.name,
-                        description: event.about,
-                        date: DateFormat('MMM dd').format(event.datetime),
-                        imageUrl: event.icon,
-                        eventId: event.id,
-                        isRegistered: widget.registeredEvents.any(
-                          (e) => e.id == event.id,
-                        ),
-                      );
-                    },
-                  );
-                },
+                    const SizedBox(height: 1),
+                    Text(
+                      value,
+                      maxLines: maxLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: ExcelTypography.flex(
+                        fontSize: 15,
+                        wght: 780,
+                        wdth: 103,
+                        rond: 75,
+                        color: scheme.onSurface,
+                      ).copyWith(height: 1.28),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
+        if (showDivider)
+          Divider(
+            height: 1,
+            thickness: 0.7,
+            indent: 46,
+            endIndent: 6,
+            color: (Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white
+                    : Colors.black)
+                .withValues(alpha: 0.08),
+          ),
       ],
     );
   }
-}
 
-class EventCard extends StatelessWidget {
-  const EventCard({
-    super.key,
-    required this.title,
-    required this.description,
-    required this.date,
-    required this.imageUrl,
-    required this.eventId,
-    required this.isRegistered,
-  });
-
-  final String title;
-  final String description;
-  final String date;
-  final String imageUrl;
-  final int eventId;
-  final bool isRegistered;
+  Widget _emptyState({
+    required List<List<dynamic>> icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final scheme = context.excelColors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 36),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          HugeIcon(
+            icon: icon,
+            size: 46,
+            color: scheme.primary,
+            strokeWidth: 2.0,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            title.toUpperCase(),
+            textAlign: TextAlign.center,
+            style: ExcelTypography.flex(
+              fontSize: 28,
+              wght: 940,
+              wdth: 118,
+              rond: 100,
+              slnt: -8,
+              letterSpacing: -1.0,
+              height: 0.98,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: ExcelTypography.bodyMd(
+              color: scheme.onSurfaceVariant,
+            ).copyWith(fontSize: 14.5, height: 1.42),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      //TODO : adjust padding in bottom
-      padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 20.0),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Color(0xAA691700),
-          borderRadius: BorderRadius.circular(15.0),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  CachedImage(
-                    key: ValueKey('$eventId-$imageUrl'),
-                    imageUrl: imageUrl,
-                    width: 55,
-                    height: 55,
-                    fit: BoxFit.cover,
-                    borderRadius: BorderRadius.circular(55.0),
-                  ),
-                  SizedBox(width: 12.0),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: GoogleFonts.mulish(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
+    final scheme = context.excelColors;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final favIds = context.watch<FavoritesBloc>().state.favoriteIds;
+    final discoverState = context.watch<DiscoverBloc>().state;
+    final List<EventModel> pool = discoverState is DiscoverLoaded
+        ? discoverState.events
+        : widget.profile.registeredEvents;
+    final likedEvents = pool.where((e) => favIds.contains(e.id)).toList();
+
+    final baseList =
+        _tabIndex == 0 ? widget.profile.registeredEvents : likedEvents;
+    final activeList = _filterEvents(baseList);
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final isKeyboardOpen = keyboardBottom > 0;
+    final hideProfileCard = _isSearchFocused || _searchQuery.isNotEmpty;
+
+    // Mirror Explore & Schedule: hide bottom dock when keyboard is open on You tab
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final cubit = context.read<IndexCubit>();
+      if (cubit.state.navBarIndex == 3 &&
+          cubit.state.isNavBarVisible == isKeyboardOpen &&
+          (_isSearchFocused || !isKeyboardOpen)) {
+        cubit.setNavBarVisible(!isKeyboardOpen);
+      }
+    });
+
+    return BlocSelector<IndexCubit, IndexState, int>(
+      selector: (s) => s.navBarIndex,
+      builder: (context, navBarIndex) => PopScope(
+        canPop: !(navBarIndex == 3 && hideProfileCard),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && navBarIndex == 3 && hideProfileCard) {
+            _searchController.clear();
+            _searchFocusNode.unfocus();
+            setState(() {
+              _searchQuery = '';
+              _isSearchFocused = false;
+            });
+          }
+        },
+        child: BlocListener<IndexCubit, IndexState>(
+      listenWhen: (prev, curr) =>
+          curr.exploreSearchFocusTick != prev.exploreSearchFocusTick,
+      listener: (context, state) {
+        if (state.navBarIndex == 3 &&
+            state.exploreSearchFocusTick != _lastFocusTick) {
+          _lastFocusTick = state.exploreSearchFocusTick;
+          _focusSearch();
+        }
+      },
+      child: Stack(
+      fit: StackFit.expand,
+      children: [
+        Listener(
+          onPointerUp: (_) {
+            if (_pullSearchArmed) {
+              _pullSearchArmed = false;
+              _pullSearchProgress.value = 0.0;
+              if (_isSearchFocused || _searchQuery.isNotEmpty) {
+                _searchController.clear();
+                _searchFocusNode.unfocus();
+                setState(() {
+                  _searchQuery = '';
+                  _isSearchFocused = false;
+                });
+              } else {
+                _focusSearch();
+              }
+            } else if (_pullSearchProgress.value != 0.0) {
+              _pullSearchProgress.value = 0.0;
+            }
+          },
+          child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification is ScrollEndNotification) {
+              _pullSearchProgress.value = 0.0;
+              _pullSearchArmed = false;
+            }
+            if (notification is ScrollUpdateNotification) {
+              if (notification.dragDetails != null) {
+                final pull =
+                    (-notification.metrics.pixels / 48.0).clamp(0.0, 1.0);
+                if ((pull - _pullSearchProgress.value).abs() > 0.01) {
+                  _pullSearchProgress.value = pull;
+                }
+                if (pull >= 1.0) {
+                  if (!_pullSearchArmed) {
+                    _pullSearchArmed = true;
+                    HapticFeedback.selectionClick();
+                  }
+                } else if (pull < 0.72 && _pullSearchArmed) {
+                  _pullSearchArmed = false;
+                }
+              } else if (_pullSearchProgress.value != 0.0) {
+                _pullSearchProgress.value = 0.0;
+              }
+              final delta = notification.scrollDelta ?? 0;
+              if (_searchFocusNode.hasFocus &&
+                  notification.dragDetails != null &&
+                  delta > 2 &&
+                  notification.metrics.pixels > 0) {
+                _searchFocusNode.unfocus();
+              }
+              if (_isExpanded &&
+                  delta > 4 &&
+                  notification.metrics.pixels > 16) {
+                setState(() => _isExpanded = false);
+              }
+            }
+            return false;
+          },
+          child: CustomScrollView(
+          controller: _scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 240),
+                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                alignment: Alignment.topCenter,
+                child: hideProfileCard
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          ExcelSpacing.pageMargin,
+                          topPad + 12,
+                          ExcelSpacing.pageMargin,
+                          14,
                         ),
-                        Text(
-                          description,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 2,
-                          style: GoogleFonts.mulish(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
+                        child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF201F26).withValues(alpha: 0.94)
+                        : Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(
+                      color: (Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white
+                              : Colors.black)
+                          .withValues(alpha: 0.08),
+                      width: 0.8,
                     ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    date,
-                    style: GoogleFonts.mulish(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      BlocBuilder<FavoritesBloc, FavoritesState>(
-                        builder: (context, favState) {
-                          final isFavorite = favState.isFavorite(eventId);
-                          return IconButton(
-                            // TODO : favorite functionality
-                            // Also decide whether to use Icon from material icon or use custom icon for favorite
-                            onPressed: () {
-                              context.read<FavoritesBloc>().add(
-                                context.read<FavoritesBloc>().state.isFavorite(
-                                      eventId,
-                                    )
-                                    ? RemoveFavoriteEvent(eventId)
-                                    : AddFavoriteEvent(eventId),
-                              );
-                            },
-                            icon: Icon(
-                              isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_outlined,
-                              color: isFavorite
-                                  ? const Color(0xFFD56807)
-                                  : Colors.white,
-                            ),
-                          );
-                        },
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF1F1228).withValues(alpha: 0.06),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                        spreadRadius: -6,
                       ),
-                      TextButton(
-                        // TODO : register functionality
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  EventDetailScreen(eventId: eventId),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Soft banner + top-right QR & Sign Out + overlapping avatar
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            height: 122,
+                            width: double.infinity,
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: Colors.white.withValues(
+                                  alpha: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? 0.14
+                                      : 0.65,
+                                ),
+                                width: 0.9,
+                              ),
                             ),
-                          );
-                        },
-                        style: TextButton.styleFrom(
-                          backgroundColor: Color(0x4D691700),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Image.asset(
+                                  Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? 'assets/images/multiverse_bg_dark.jpg'
+                                      : 'assets/images/multiverse_bg_light.jpg',
+                                  fit: BoxFit.cover,
+                                ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        scheme.primary.withValues(
+                                          alpha: Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? 0.42
+                                              : 0.30,
+                                        ),
+                                        ExcelColors.brandCoral.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                        const Color(0xFF14121A).withValues(
+                                          alpha: Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? 0.40
+                                              : 0.08,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                // Subtle centered Excel 2026 emblem watermark
+                                Positioned(
+                                  right: -18,
+                                  bottom: -24,
+                                  child: Opacity(
+                                    opacity: 0.22,
+                                    child: Image.asset(
+                                      ExcelAssets.logoWhite,
+                                      width: 112,
+                                      height: 112,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.topRight,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _FrostedCircleIcon(
+                                          icon: Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? HugeIcons.strokeRoundedSun03
+                                              : HugeIcons.strokeRoundedMoon02,
+                                          onTap: () {
+                                            HapticFeedback.lightImpact();
+                                            context.read<ThemeCubit>().toggle();
+                                          },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _FrostedCircleIcon(
+                                          icon: HugeIcons.strokeRoundedQrCode,
+                                          onTap: _showProfileQr,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _FrostedCircleIcon(
+                                          icon: HugeIcons.strokeRoundedLogout03,
+                                          onTap: widget.onLogout,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            left: 12,
+                            bottom: -36,
+                            child: _buildBannerAvatar(scheme),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 44),
+
+                      // Name + 2-line institution (single Edit button lives inside expanded drawer!)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.profile.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: ExcelTypography.flex(
+                                fontSize: 44,
+                                wght: 980,
+                                wdth: 122,
+                                rond: 100,
+                                slnt: -10,
+                                letterSpacing: -1.8,
+                                height: 0.94,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.profile.institutionName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: ExcelTypography.bodySm(
+                                color: scheme.onSurfaceVariant,
+                              ).copyWith(fontSize: 13.5, height: 1.32),
+                            ),
+                          ],
                         ),
-                        child: Text(
-                          isRegistered ? 'Registered' : 'Register',
-                          style: GoogleFonts.mulish(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // 3-column divider stats row matching reference card
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF2A2833)
+                              : const Color(0xFFF6F2FC),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Row(
+                          children: [
+                            _statColumn(
+                              '${widget.profile.registeredEvents.length}',
+                              'registered',
+                              scheme,
+                            ),
+                            Container(
+                              width: 1,
+                              height: 28,
+                              color: Colors.black.withValues(alpha: 0.08),
+                            ),
+                            _statColumn(
+                              '${likedEvents.length}',
+                              'liked',
+                              scheme,
+                            ),
+                            Container(
+                              width: 1,
+                              height: 28,
+                              color: Colors.black.withValues(alpha: 0.08),
+                            ),
+                            _statColumn(
+                              '#${widget.profile.id}',
+                              'excel id',
+                              scheme,
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Expandable inline profile details right inside the card!
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 280),
+                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                        alignment: Alignment.topCenter,
+                        child: _isExpanded
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  4,
+                                  10,
+                                  4,
+                                  2,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _profileDetailRow(
+                                      HugeIcons.strokeRoundedUser02,
+                                      'Gender',
+                                      widget.profile.gender,
+                                      scheme,
+                                    ),
+                                    _profileDetailRow(
+                                      HugeIcons.strokeRoundedCall,
+                                      'Phone',
+                                      widget.profile.mobileNumber,
+                                      scheme,
+                                    ),
+                                    _profileDetailRow(
+                                      HugeIcons.strokeRoundedMail01,
+                                      'Email',
+                                      widget.profile.email,
+                                      scheme,
+                                    ),
+                                    _profileDetailRow(
+                                      HugeIcons.strokeRoundedMortarboard02,
+                                      'Institution',
+                                      widget.profile.institutionName,
+                                      scheme,
+                                      maxLines: 2,
+                                      showDivider: false,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    OutlinedButton.icon(
+                                      onPressed: _openEdit,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: scheme.primary,
+                                        side: BorderSide(
+                                          color: scheme.primary
+                                              .withValues(alpha: 0.32),
+                                        ),
+                                        shape: const StadiumBorder(),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 11,
+                                        ),
+                                      ),
+                                      icon: HugeIcon(
+                                        icon: HugeIcons.strokeRoundedEdit02,
+                                        size: 16,
+                                        color: scheme.primary,
+                                        strokeWidth: 2,
+                                      ),
+                                      label: Text(
+                                        'Edit Profile',
+                                        style: ExcelTypography.labelSm(
+                                          color: scheme.primary,
+                                        ).copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Full-width pill CTA INSIDE the card (expands/collapses details!)
+                      Material(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? scheme.primary
+                            : scheme.onSurface,
+                        borderRadius: ExcelRadius.pill,
+                        child: InkWell(
+                          borderRadius: ExcelRadius.pill,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            setState(() => _isExpanded = !_isExpanded);
+                          },
+                          child: SizedBox(
+                            height: 50,
+                            width: double.infinity,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  _isExpanded ? 'Hide Profile' : 'View Profile',
+                                  style: ExcelTypography.flex(
+                                    fontSize: 15.5,
+                                    wght: 800,
+                                    wdth: 106,
+                                    rond: 90,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                AnimatedRotation(
+                                  duration: const Duration(milliseconds: 240),
+                                  turns: _isExpanded ? 0.5 : 0.0,
+                                  child: const HugeIcon(
+                                    icon: HugeIcons.strokeRoundedArrowDown01,
+                                    color: Colors.white,
+                                    size: 20,
+                                    strokeWidth: 2.2,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ],
                   ),
-                ],
+                ),
+              ),
+              ),
+            ),
+
+            // Search bar below the profile card (also focused on 2nd tap of You tab)
+            SliverToBoxAdapter(
+              child: AnimatedPadding(
+                duration: const Duration(milliseconds: 240),
+                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                padding: EdgeInsets.fromLTRB(
+                  ExcelSpacing.pageMargin,
+                  hideProfileCard ? topPad + 12 : 0,
+                  ExcelSpacing.pageMargin,
+                  12,
+                ),
+                child: Container(
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF26242E).withValues(alpha: 0.92)
+                        : Colors.white.withValues(alpha: 0.92),
+                    borderRadius: ExcelRadius.pill,
+                    border: Border.all(
+                      color: (Theme.of(context).brightness == Brightness.dark
+                              ? Colors.white
+                              : Colors.black)
+                          .withValues(alpha: 0.09),
+                      width: 0.8,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF1F1228).withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                        spreadRadius: -4,
+                      ),
+                    ],
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    textInputAction: TextInputAction.search,
+                    style: ExcelTypography.bodyMd(
+                      color: scheme.onSurface,
+                    ).copyWith(fontSize: 14.5),
+                    decoration: InputDecoration(
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      hintText: _tabIndex == 0
+                          ? 'Search registered events…'
+                          : 'Search liked events…',
+                      hintStyle: ExcelTypography.bodyMd(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.60),
+                      ).copyWith(fontSize: 14),
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.only(left: 14, right: 8),
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedSearch01,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                          strokeWidth: 2.0,
+                        ),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 0,
+                        minHeight: 0,
+                      ),
+                      suffixIcon: hideProfileCard
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                _searchFocusNode.unfocus();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _isSearchFocused = false;
+                                });
+                              },
+                              icon: HugeIcon(
+                                icon: HugeIcons.strokeRoundedCancel01,
+                                size: 17,
+                                color: scheme.onSurfaceVariant,
+                                strokeWidth: 2.0,
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            if (activeList.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: bottomPad + 150),
+                  child: Center(
+                    child: _searchQuery.trim().isNotEmpty
+                        ? _emptyState(
+                            icon: HugeIcons.strokeRoundedSearch01,
+                            title: 'No Matching\nEvents',
+                            subtitle:
+                                'Try a different keyword or clear your search.',
+                          )
+                        : (_tabIndex == 0
+                            ? _emptyState(
+                                icon: HugeIcons.strokeRoundedTicket02,
+                                title: 'No Registered\nEvents',
+                                subtitle:
+                                    'Register for events from Explore or Schedule to see them right here.',
+                              )
+                            : _emptyState(
+                                icon: HugeIcons.strokeRoundedFavourite,
+                                title: 'No Liked\nEvents',
+                                subtitle:
+                                    'Swipe left on any event card in Explore or Schedule to save it here.',
+                              )),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  ExcelSpacing.pageMargin,
+                  4,
+                  ExcelSpacing.pageMargin,
+                  bottomPad + 166,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: activeList.length,
+                  itemBuilder: (_, i) => DiscoverCard(event: activeList[i]),
+                ),
+              ),
+          ],
+        ),
+        ),
+        ),
+        PullToSearchIndicator(
+          progress: _pullSearchProgress,
+          topOffset: hideProfileCard ? topPad + 64 : topPad + 16,
+          isSearchActive: hideProfileCard,
+        ),
+
+        // Floating swipeable Registered | Liked pill switcher above nav bar only
+        // (expands full width when keyboard is open!)
+        BlocSelector<IndexCubit, IndexState, bool>(
+          selector: (s) => s.isNavBarVisible,
+          builder: (context, isNavBarVisible) {
+            return AnimatedPositioned(
+              duration: Duration(milliseconds: isKeyboardOpen ? 0 : 280),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+              left: 0,
+              right: 0,
+              bottom: isKeyboardOpen
+                  ? keyboardBottom + 8
+                  : (isNavBarVisible
+                      ? bottomPad + ExcelSpacing.md + 58
+                      : bottomPad + ExcelSpacing.md),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                margin: EdgeInsets.only(
+                  left: ExcelSpacing.pageMargin,
+                  right: (isKeyboardOpen || !isNavBarVisible)
+                      ? ExcelSpacing.pageMargin
+                      : ExcelSpacing.pageMargin + 88.0,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: ExcelRadius.pill,
+                  border: Border.all(
+                    color: Colors.black.withValues(alpha: 0.11),
+                    width: 0.8,
+                  ),
+                ),
+                child: Container(
+                  height: 40,
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    borderRadius: ExcelRadius.pill,
+                    color: (Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF2A2931)
+                            : const Color(0xFFDDD4E2))
+                        .withValues(alpha: 0.92),
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: Theme.of(context).brightness == Brightness.dark
+                            ? 0.12
+                            : 0.92,
+                      ),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                        spreadRadius: -4,
+                      ),
+                    ],
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final half = constraints.maxWidth / 2;
+                      void selectByX(double dx) {
+                        final idx = dx < half ? 0 : 1;
+                        if (idx != _tabIndex) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _tabIndex = idx);
+                        }
+                      }
+
+                      return GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragStart: (d) =>
+                            selectByX(d.localPosition.dx),
+                        onHorizontalDragUpdate: (d) =>
+                            selectByX(d.localPosition.dx),
+                        child: Stack(
+                          children: [
+                            AnimatedPositioned(
+                              duration: const Duration(milliseconds: 260),
+                              curve: ExcelMotion.easeOut,
+                              left: _tabIndex * half,
+                              top: 0,
+                              bottom: 0,
+                              width: half,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: ExcelRadius.pill,
+                                ),
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                _segmentButton(
+                                  label: 'Registered',
+                                  index: 0,
+                                  icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                                ),
+                                _segmentButton(
+                                  label: 'Liked',
+                                  index: 1,
+                                  icon: HugeIcons.strokeRoundedFavourite,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    ),
+    ),
+    ),
+    );
+  }
+
+  Widget _segmentButton({
+    required String label,
+    required int index,
+    required List<List<dynamic>> icon,
+  }) {
+    final active = _tabIndex == index;
+    final fg = active ? Colors.white : context.excelColors.onSurface;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _tabIndex = index);
+        },
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HugeIcon(
+                icon: icon,
+                size: 14,
+                color: fg,
+                strokeWidth: active ? 2.4 : 1.7,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: ExcelTypography.labelSm(color: fg)
+                    .copyWith(fontSize: 12.5, fontWeight: FontWeight.w700),
               ),
             ],
           ),

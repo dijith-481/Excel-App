@@ -53,10 +53,10 @@ abstract final class ExcelColors {
   // Dark palette (Deep Obsidian — never pure #000000)
   static const ColorScheme darkScheme = ColorScheme(
     brightness: Brightness.dark,
-    primary: Color(0xFFFFB1C2),
-    onPrimary: Color(0xFF66002B),
-    primaryContainer: Color(0xFFC2185B),
-    onPrimaryContainer: Color(0xFFFFD9DF),
+    primary: Color(0xFFE92C72),
+    onPrimary: Color(0xFFFFFFFF),
+    primaryContainer: Color(0xFFC81D5E),
+    onPrimaryContainer: Color(0xFFFFE5EE),
     secondary: Color(0xFFFFB5A0),
     onSecondary: Color(0xFF601500),
     secondaryContainer: Color(0xFFCA3701),
@@ -163,5 +163,6 @@ abstract final class ExcelAssets {
   static const String logoLockup = 'assets/logos/excel_2026_lockup.png';
   static const String logoMark = 'assets/logos/excel_2026_mark.png';
   static const String logoWhite = 'assets/logos/excel_2026_white.png';
+  static const String logoDarkMono = 'assets/logos/excel_2026_dark_mono.png';
   static const String logoEmblemHd = 'assets/logos/excel_2026_emblem_hd.png';
 }

@@ -4,6 +4,9 @@ import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/pull_to_search_indicator.dart';
+import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
+import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_bloc.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_event.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_state.dart';
@@ -19,6 +22,7 @@ import 'package:excelapp2025/features/home/view/home_content.dart'
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -65,7 +69,10 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   int _selectedDaySlot = 0; // 0 = All, 1 = Day 1, 2 = Day 2, 3 = Day 3
   bool _didApplyInitialDay = false;
   int _lastFocusTick = 0;
+  final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
   double _lastScrollOffset = 0.0;
+  bool _pullSearchArmed = false;
+  DateTime? _pullSearchFocusedAt;
   bool _lastKeyboardOpen = false;
   final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
   final ScrollController _scrollController = ScrollController();
@@ -83,6 +90,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
     _scrollController.dispose();
     _searchShrinkT.dispose();
     _searchController.dispose();
+    _pullSearchProgress.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -90,13 +98,39 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   bool _onScheduleScroll(ScrollNotification notification) {
     if (notification.depth != 0) return false;
 
-    if (notification is ScrollStartNotification &&
+    final recentlyPullFocused = _pullSearchFocusedAt != null &&
+        DateTime.now().difference(_pullSearchFocusedAt!).inMilliseconds < 650;
+    if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null &&
-        _searchFocusNode.hasFocus) {
+        !recentlyPullFocused &&
+        _searchFocusNode.hasFocus &&
+        (notification.scrollDelta ?? 0) > 2 &&
+        notification.metrics.pixels > 0) {
       _searchFocusNode.unfocus();
     }
 
+    if (notification is ScrollEndNotification) {
+      _pullSearchProgress.value = 0.0;
+      _pullSearchArmed = false;
+    }
+
     if (notification is ScrollUpdateNotification) {
+      if (notification.dragDetails != null) {
+        final pull = (-notification.metrics.pixels / 48.0).clamp(0.0, 1.0);
+        if ((pull - _pullSearchProgress.value).abs() > 0.01) {
+          _pullSearchProgress.value = pull;
+        }
+        if (pull >= 1.0) {
+          if (!_pullSearchArmed) {
+            _pullSearchArmed = true;
+            HapticFeedback.selectionClick();
+          }
+        } else if (pull < 0.72 && _pullSearchArmed) {
+          _pullSearchArmed = false;
+        }
+      } else if (_pullSearchProgress.value != 0.0) {
+        _pullSearchProgress.value = 0.0;
+      }
       final offset = notification.metrics.pixels.clamp(0.0, double.infinity);
       final nextT = _searchFocusNode.hasFocus
           ? 0.0
@@ -198,19 +232,38 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
       return preFiltered;
     }
 
+    final tokenSplitter = RegExp(r'[\s_\-]+');
     final scored = <(CalendarEventModel, int)>[];
     for (final e in preFiltered) {
-      final corpus = '${e.name} ${e.venue}'.toLowerCase();
-      if (corpus.contains(query)) {
-        scored.add((e, 100));
-        continue;
+      final name = e.name.toLowerCase().trim();
+      final nameTokens = name.split(tokenSplitter);
+      final venue = e.venue.toLowerCase();
+
+      int score = 0;
+      if (name == query) {
+        score = 1000;
+      } else if (name.startsWith(query)) {
+        score = 900;
+      } else if (nameTokens.any((t) => t.startsWith(query))) {
+        score = 820;
+      } else if (name.contains(query)) {
+        score = 740;
+      } else if (venue.contains(query)) {
+        score = 550;
+      } else {
+        final nameFuzzy = partialRatio(query, name);
+        final tokenFuzzy = tokenSetRatio(query, name);
+        final best = nameFuzzy > tokenFuzzy ? nameFuzzy : tokenFuzzy;
+        if (best >= 74) score = 100 + best;
       }
-      final nameScore = partialRatio(query, e.name.toLowerCase());
-      final allScore = tokenSetRatio(query, corpus);
-      final best = nameScore > allScore ? nameScore : allScore;
-      if (best >= 62) scored.add((e, best));
+
+      if (score > 0) scored.add((e, score));
     }
-    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    scored.sort((a, b) {
+      final cmp = b.$2.compareTo(a.$2);
+      if (cmp != 0) return cmp;
+      return a.$1.name.length.compareTo(b.$1.name.length);
+    });
     return scored.map((p) => p.$1).toList();
   }
 
@@ -255,6 +308,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.excelColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
@@ -272,7 +326,21 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
       });
     }
 
-    return BlocListener<IndexCubit, IndexState>(
+    final searchActive =
+        _searchFocusNode.hasFocus || _searchController.text.isNotEmpty;
+
+    return BlocSelector<IndexCubit, IndexState, int>(
+      selector: (s) => s.navBarIndex,
+      builder: (context, navBarIndex) => PopScope(
+        canPop: !(navBarIndex == 2 && searchActive),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && navBarIndex == 2 && searchActive) {
+            _searchController.clear();
+            _searchFocusNode.unfocus();
+            setState(() {});
+          }
+        },
+        child: BlocListener<IndexCubit, IndexState>(
       listenWhen: (prev, curr) =>
           curr.exploreSearchFocusTick != prev.exploreSearchFocusTick,
       listener: (context, state) {
@@ -418,14 +486,17 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                             ),
                                             decoration: BoxDecoration(
                                               borderRadius: ExcelRadius.pill,
-                                              color: const Color(0xFFEBE4EE)
+                                              color: (isDark
+                                                      ? const Color(0xFF26242E)
+                                                      : const Color(0xFFEBE4EE))
                                                   .withValues(
                                                 alpha: lerpDouble(
                                                     0.90, 0.94, t)!,
                                               ),
                                               border: Border.all(
-                                                color: Colors.white
-                                                    .withValues(alpha: 0.92),
+                                                color: Colors.white.withValues(
+                                                  alpha: isDark ? 0.12 : 0.92,
+                                                ),
                                                 width: 1.0,
                                               ),
                                             ),
@@ -514,7 +585,13 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                               ),
                                             ),
                                             context: context,
-                                            builder: notificationsModal,
+                                            builder: (sheetCtx) =>
+                                                PredictiveBackWrapper(
+                                              onBack: () =>
+                                                  Navigator.of(sheetCtx).pop(),
+                                              child:
+                                                  notificationsModal(sheetCtx),
+                                            ),
                                             isDismissible: true,
                                           );
                                         },
@@ -523,13 +600,18 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                           height: barHeight,
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
-                                            color: const Color(0xFFEBE4EE)
+                                            color: (isDark
+                                                    ? const Color(0xFF26242E)
+                                                    : const Color(0xFFEBE4EE))
                                                 .withValues(
                                               alpha:
                                                   lerpDouble(0.90, 0.94, t)!,
                                             ),
                                             border: Border.all(
-                                              color: Colors.black.withValues(
+                                              color: (isDark
+                                                      ? Colors.white
+                                                      : Colors.black)
+                                                  .withValues(
                                                 alpha:
                                                     lerpDouble(0.08, 0.12, t)!,
                                               ),
@@ -579,6 +661,11 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                     ),
                   ),
                 ),
+                PullToSearchIndicator(
+                  progress: _pullSearchProgress,
+                  topOffset: topPad + 118,
+                  isSearchActive: searchActive,
+                ),
 
                 // Floating Day 1 | Day 2 | Day 3 connected pill switcher above dock
                 BlocSelector<IndexCubit, IndexState, bool>(
@@ -592,18 +679,19 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                       bottom: isKeyboardOpen
                           ? keyboardBottom + 8
                           : (isNavBarVisible
-                              ? bottomPad + ExcelSpacing.md + 74
+                              ? bottomPad + ExcelSpacing.md + 58
                               : bottomPad + ExcelSpacing.md),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            margin: EdgeInsets.symmetric(
-                              horizontal: isKeyboardOpen
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 300),
+                            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                            margin: EdgeInsets.only(
+                              left: ExcelSpacing.pageMargin,
+                              right: (isKeyboardOpen || !isNavBarVisible)
                                   ? ExcelSpacing.pageMargin
-                                  : ((MediaQuery.sizeOf(context).width - 318) /
-                                          2)
-                                      .clamp(ExcelSpacing.pageMargin, 80.0),
+                                  : ExcelSpacing.pageMargin + 88.0,
                             ),
                             decoration: BoxDecoration(
                               borderRadius: ExcelRadius.pill,
@@ -613,15 +701,19 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                               ),
                             ),
                             child: Container(
-                              height: 44,
+                              height: 40,
                               width: double.infinity,
                               padding: const EdgeInsets.all(3),
                               decoration: BoxDecoration(
                                 borderRadius: ExcelRadius.pill,
-                                color: const Color(0xFFDDD4E2)
+                                color: (isDark
+                                        ? const Color(0xFF2A2931)
+                                        : const Color(0xFFDDD4E2))
                                     .withValues(alpha: 0.90),
                                 border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.90),
+                                  color: Colors.white.withValues(
+                                    alpha: isDark ? 0.12 : 0.90,
+                                  ),
                                   width: 1.0,
                                 ),
                                 boxShadow: [
@@ -638,7 +730,30 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                   final totalTabs = days.length + 1;
                                   final segW =
                                       constraints.maxWidth / totalTabs;
-                                  return Stack(
+                                  void selectSlotByX(double dx) {
+                                    final slot = (dx / segW)
+                                        .floor()
+                                        .clamp(0, totalTabs - 1);
+                                    if (slot != activeSlot) {
+                                      HapticFeedback.selectionClick();
+                                      setState(() => _selectedDaySlot = slot);
+                                      if (slot > 0 && state is CalendarLoaded) {
+                                        context.read<CalendarBloc>().add(
+                                              SelectDateEvent(
+                                                date: days[slot - 1],
+                                              ),
+                                            );
+                                      }
+                                    }
+                                  }
+
+                                  return GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onHorizontalDragStart: (d) =>
+                                        selectSlotByX(d.localPosition.dx),
+                                    onHorizontalDragUpdate: (d) =>
+                                        selectSlotByX(d.localPosition.dx),
+                                    child: Stack(
                                     children: [
                                       AnimatedPositioned(
                                         duration:
@@ -715,6 +830,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                         ),
                                       ),
                                     ],
+                                  ),
                                   );
                                 },
                               ),
@@ -744,6 +860,8 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
         ),
       ),
       ),
+      ),
+    ),
     );
   }
 
@@ -773,7 +891,10 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                 decoration: BoxDecoration(
                   color: isSelected
                       ? scheme.primary
-                      : const Color(0xFFE7DFEC).withValues(alpha: 0.90),
+                      : (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2A2931)
+                          : const Color(0xFFE7DFEC))
+                          .withValues(alpha: 0.90),
                   borderRadius: ExcelRadius.pill,
                   border: Border.all(
                     color: isSelected
@@ -788,7 +909,9 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                     children: [
                       if (isLikedChip) ...[
                         Icon(
-                          Icons.favorite_rounded,
+                          isSelected
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
                           size: 12,
                           color: isSelected ? Colors.white : scheme.onSurface,
                         ),
@@ -796,7 +919,9 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                       ],
                       if (isRegisteredChip) ...[
                         Icon(
-                          Icons.check_circle_rounded,
+                          isSelected
+                              ? Icons.check_circle_rounded
+                              : Icons.check_circle_outline_rounded,
                           size: 12,
                           color: isSelected ? Colors.white : scheme.onSurface,
                         ),
@@ -830,8 +955,9 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
 
     if (state is CalendarLoading && events.isEmpty) {
       return Center(
-        child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+        child: ExcelMonochromeLoader(
+          size: 68,
+          color: scheme.primary,
         ),
       );
     }
@@ -890,7 +1016,26 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
       );
     }
 
-    return NotificationListener<ScrollNotification>(
+    return Listener(
+      onPointerUp: (_) {
+        if (_pullSearchArmed) {
+          _pullSearchArmed = false;
+          _pullSearchProgress.value = 0.0;
+          final active =
+              _searchFocusNode.hasFocus || _searchController.text.isNotEmpty;
+          if (active) {
+            _searchController.clear();
+            _searchFocusNode.unfocus();
+            setState(() {});
+          } else {
+            _pullSearchFocusedAt = DateTime.now();
+            _searchFocusNode.requestFocus();
+          }
+        } else if (_pullSearchProgress.value != 0.0) {
+          _pullSearchProgress.value = 0.0;
+        }
+      },
+      child: NotificationListener<ScrollNotification>(
       onNotification: _onScheduleScroll,
       child: RepaintBoundary(
         child: ListView.builder(
@@ -900,7 +1045,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
             parent: BouncingScrollPhysics(),
           ),
           cacheExtent: 600,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
           padding: EdgeInsets.fromLTRB(
             ExcelSpacing.pageMargin - 4,
             topPad,
@@ -916,6 +1061,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
           ),
         ),
       ),
+    ),
     );
   }
 }

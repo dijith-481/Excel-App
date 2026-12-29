@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/favorites/favorites_event.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/theme_cubit.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/data/repository/event_repo.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
@@ -13,42 +16,87 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(const MyApp());
+  bool hasSeenOnboarding = false;
+  ThemeMode initialThemeMode = ThemeMode.light;
+  try {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]).timeout(const Duration(seconds: 2));
+  } catch (e) {
+    debugPrint('Orientation lock skipped: $e');
+  }
+  try {
+    final prefs = await SharedPreferences.getInstance()
+        .timeout(const Duration(seconds: 2));
+    hasSeenOnboarding = prefs.getBool('hasSeenOnboarding') ?? false;
+    initialThemeMode = ThemeCubit.readInitial(prefs);
+  } catch (e) {
+    debugPrint('SharedPreferences init skipped/failed: $e');
+  }
+  unawaited(
+    Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)
+        .timeout(const Duration(seconds: 4))
+        .then<void>((_) {}, onError: (e) {
+      debugPrint('Firebase init skipped/failed: $e');
+    }),
+  );
+  runApp(MyApp(
+    showOnboarding: !hasSeenOnboarding,
+    initialThemeMode: initialThemeMode,
+  ));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool showOnboarding;
+  final ThemeMode? initialThemeMode;
+
+  const MyApp({
+    super.key,
+    this.showOnboarding = true,
+    this.initialThemeMode,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final safeInitialMode = initialThemeMode ?? ThemeMode.light;
     return MultiBlocProvider(
       providers: [
+        BlocProvider(create: (_) => ThemeCubit(initialMode: safeInitialMode)),
         BlocProvider(create: (_) => IndexCubit()),
         BlocProvider(create: (_) => DiscoverBloc(eventRepo: EventRepo())),
         BlocProvider(create: (_) => FavoritesBloc()..add(LoadFavoritesEvent())),
         BlocProvider(create: (_) => ProfileBloc()),
       ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'Excel 2026',
-        theme: ExcelTheme.light(),
-        darkTheme: ExcelTheme.dark(),
-        themeMode: ThemeMode.light,
-        // Skip redundant 2.2s splash spinner -> launch directly into Onboarding!
-        initialRoute: '/welcome',
-        routes: {
-          '/': (context) => const WelcomeScreen(),
-          '/welcome': (context) => const WelcomeScreen(),
-          '/home': (context) => const MainNavigationScreen(),
-          '/notifications': (context) => const NotificationsScreen(),
+      child: BlocBuilder<ThemeCubit, ThemeMode>(
+        builder: (context, themeMode) {
+          final isDark = themeMode == ThemeMode.dark;
+          SystemChrome.setSystemUIOverlayStyle(
+            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+          );
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: 'Excel 2026',
+            theme: ExcelTheme.light(),
+            darkTheme: ExcelTheme.dark(),
+            themeMode: themeMode,
+            themeAnimationDuration: const Duration(milliseconds: 280),
+            themeAnimationCurve: Curves.easeOutCubic,
+            // Never layer `/welcome` underneath `/home`: when onboarding is
+            // already completed, `/` itself IS `MainNavigationScreen`!
+            home: showOnboarding
+                ? const WelcomeScreen()
+                : const MainNavigationScreen(),
+            routes: {
+              '/welcome': (context) => const WelcomeScreen(),
+              '/home': (context) => const MainNavigationScreen(),
+              '/notifications': (context) => const NotificationsScreen(),
+            },
+          );
         },
       ),
     );

@@ -227,15 +227,20 @@ class _CalendarCardState extends State<CalendarCard>
             : Container(
                 width: size,
                 height: size,
-                color: widget.accent.withValues(alpha: 0.16),
-                child: Icon(
+                color: Colors.black,
+                child: const Icon(
                   Icons.event_rounded,
-                  color: widget.accent,
+                  color: Colors.white54,
                   size: 22,
                 ),
               );
 
-    return ClipOval(child: image);
+    return ClipOval(
+      child: ColoredBox(
+        color: Colors.black,
+        child: image,
+      ),
+    );
   }
 
   @override
@@ -453,14 +458,29 @@ class _CalendarCardState extends State<CalendarCard>
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: [
-                                Colors.white.withValues(alpha: 0.92),
-                                Color.lerp(Colors.white, accent, 0.08)!
-                                    .withValues(alpha: 0.82),
-                              ],
+                              colors: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? [
+                                      Color.lerp(
+                                        const Color(0xFF282336),
+                                        accent,
+                                        0.20,
+                                      )!
+                                          .withValues(alpha: 0.72),
+                                      const Color(0xFF1A1725)
+                                          .withValues(alpha: 0.80),
+                                    ]
+                                  : [
+                                      Colors.white.withValues(alpha: 0.92),
+                                      Color.lerp(Colors.white, accent, 0.08)!
+                                          .withValues(alpha: 0.82),
+                                    ],
                             ),
                             border: Border.all(
-                              color: accent.withValues(alpha: 0.14),
+                              color: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : accent.withValues(alpha: 0.14),
                               width: 0.9,
                             ),
                             boxShadow: [
