@@ -48,6 +48,9 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
   final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
   double _lastScrollOffset = 0.0;
   bool _pullSearchArmed = false;
+  bool _pullRefreshArmed = false;
+  bool _isPullRefreshing = false;
+  final PullToSearchGesture _pullGesture = PullToSearchGesture();
   DateTime? _pullSearchFocusedAt;
   // 0.0 (expanded) -> 1.0 (compact), driven 1:1 by scroll pixels with zero full-page rebuild!
   final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
@@ -237,20 +240,39 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
     if (notification is ScrollEndNotification) {
       _pullSearchProgress.value = 0.0;
       _pullSearchArmed = false;
+      _pullRefreshArmed = false;
+      _pullGesture.reset();
     }
 
     if (notification is ScrollUpdateNotification) {
-      if (notification.dragDetails != null) {
-        final pull = (-notification.metrics.pixels / 48.0).clamp(0.0, 1.0);
+      if (notification.dragDetails != null && !_isPullRefreshing) {
+        final overscroll = (-notification.metrics.pixels).clamp(
+          0.0,
+          double.infinity,
+        );
+        final pull = PullToSearchMetrics.progressForOverscroll(
+          notification.metrics.pixels,
+        );
         if ((pull - _pullSearchProgress.value).abs() > 0.01) {
           _pullSearchProgress.value = pull;
         }
-        if (pull >= 1.0) {
+        final slowPulled = _pullGesture.shouldArmRefresh(overscroll);
+        if (pull >= PullToSearchMetrics.refreshArm && slowPulled) {
+          if (!_pullRefreshArmed) {
+            _pullRefreshArmed = true;
+            _pullSearchArmed = false;
+            HapticFeedback.mediumImpact();
+          }
+        } else if (pull < PullToSearchMetrics.refreshDisarm) {
+          _pullRefreshArmed = false;
+        }
+        if (pull >= PullToSearchMetrics.searchArm &&
+            pull < PullToSearchMetrics.refreshStageStart) {
           if (!_pullSearchArmed) {
             _pullSearchArmed = true;
             HapticFeedback.selectionClick();
           }
-        } else if (pull < 0.72 && _pullSearchArmed) {
+        } else if (pull < PullToSearchMetrics.searchDisarm) {
           _pullSearchArmed = false;
         }
       } else if (_pullSearchProgress.value != 0.0) {
@@ -280,6 +302,34 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
       }
     }
     return false;
+  }
+
+  Future<void> _runPullRefresh() async {
+    if (_isPullRefreshing) return;
+    final started = DateTime.now();
+    _pullGesture.reset();
+    setState(() => _isPullRefreshing = true);
+    HapticFeedback.mediumImpact();
+    try {
+      final bloc = context.read<DiscoverBloc>();
+      final done = bloc.stream
+          .firstWhere((s) => s is DiscoverLoaded || s is DiscoverError)
+          .timeout(const Duration(seconds: 12));
+      bloc.add(RefreshEventsEvent());
+      await done;
+    } catch (_) {
+      // Keep cached events if the refresh fails; loader still dismisses cleanly.
+    } finally {
+      final remaining =
+          const Duration(milliseconds: 750) - DateTime.now().difference(started);
+      if (remaining > Duration.zero) {
+        await Future<void>.delayed(remaining);
+      }
+      if (mounted) {
+        setState(() => _isPullRefreshing = false);
+        _pullSearchProgress.value = 0.0;
+      }
+    }
   }
 
   @override
@@ -375,6 +425,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
                 progress: _pullSearchProgress,
                 topOffset: topPad + 118,
                 isSearchActive: searchActive,
+                isRefreshing: _isPullRefreshing,
               ),
 
               // Floating top search bar + category chips over a soft fade veil
@@ -1055,7 +1106,12 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView>
 
         return Listener(
           onPointerUp: (_) {
-            if (_pullSearchArmed) {
+            if (_pullRefreshArmed) {
+              _pullRefreshArmed = false;
+              _pullSearchArmed = false;
+              _pullSearchProgress.value = 0.0;
+              _runPullRefresh();
+            } else if (_pullSearchArmed) {
               _pullSearchArmed = false;
               _pullSearchProgress.value = 0.0;
               final active = _searchFocusNode.hasFocus ||

@@ -10,6 +10,7 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
 
   CalendarBloc({required this.calendarRepo}) : super(CalendarInitial()) {
     on<LoadCalendarEventsEvent>(_onLoadCalendarEvents);
+    on<RefreshCalendarEventsEvent>(_onRefreshCalendarEvents);
     on<SelectDateEvent>(_onSelectDate);
   }
 
@@ -62,6 +63,38 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
           CalendarError(
             message:
                 'Failed to load calendar. Please check your connection and try again.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _onRefreshCalendarEvents(
+    RefreshCalendarEventsEvent event,
+    Emitter<CalendarState> emit,
+  ) async {
+    try {
+      _allEvents = await calendarRepo.fetchAllEvents();
+      final availableDates = _getAvailableDates();
+      final selectedDate = (state is CalendarLoaded)
+          ? (state as CalendarLoaded).selectedDate
+          : (availableDates.isNotEmpty ? availableDates.first : DateTime.now());
+      final resolvedDate = availableDates.contains(selectedDate)
+          ? selectedDate
+          : (availableDates.isNotEmpty ? availableDates.first : selectedDate);
+      emit(
+        CalendarLoaded(
+          events: _filterEventsByDate(resolvedDate),
+          selectedDate: resolvedDate,
+          availableDates: availableDates,
+        ),
+      );
+    } catch (_) {
+      if (state is! CalendarLoaded) {
+        emit(
+          CalendarError(
+            message:
+                'Failed to refresh schedule. Please check your connection and try again.',
           ),
         );
       }

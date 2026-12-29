@@ -166,6 +166,12 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
             final datetime = loadedEvent?.datetime ?? preview!.datetime;
             final prizeMoney = loadedEvent?.prizeMoney ?? preview!.prizeMoney;
             final isTeam = loadedEvent?.isTeam ?? preview!.isTeam;
+            final teamSize = loadedEvent?.teamSize;
+            final teamLabel = !isTeam
+                ? 'Solo'
+                : (teamSize != null && teamSize > 0)
+                    ? 'Team of $teamSize'
+                    : 'Team';
             final about = (loadedEvent?.about.isNotEmpty == true)
                 ? loadedEvent!.about
                 : (preview?.about ?? '');
@@ -195,7 +201,8 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
               prizeLabel: (prizeMoney != null && prizeMoney > 0)
                   ? '₹${NumberFormat('#,##,###').format(prizeMoney)}'
                   : 'Free',
-              teamLabel: isTeam ? 'Team' : 'Solo',
+              isTeam: isTeam,
+              teamLabel: teamLabel,
               about: about,
               formatText: formatText,
               rulesText: rulesText,
@@ -210,7 +217,11 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
               registrationData: loadedEvent?.registration,
               isLoading: isLoading,
               onRegister: () {
-                if (isTeam) {
+                // Any event with an explicit registration link opens that link,
+                // including team events (native team sheet is the fallback).
+                if (loadedEvent != null && regLink.isNotEmpty) {
+                  _launchRegistrationLink(context, regLink);
+                } else if (isTeam) {
                   showTeamRegistrationSheet(
                     context,
                     eventId: id,
@@ -218,8 +229,6 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
                     accent: accent,
                     isAlreadyRegistered: isRegistered,
                   );
-                } else if (loadedEvent != null && regLink.isNotEmpty) {
-                  _launchRegistrationLink(context, regLink);
                 } else if (loadedEvent != null) {
                   context.read<EventDetailBloc>().add(
                     RegisterForEventEvent(
@@ -250,8 +259,16 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
   }
 
   Future<void> _launchRegistrationLink(BuildContext context, String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    Uri? uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) {
+      final normalized = trimmed.startsWith('/')
+          ? 'https://excelmec.org$trimmed'
+          : 'https://$trimmed';
+      uri = Uri.tryParse(normalized);
+    }
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -273,6 +290,7 @@ class _EventDetailSheetLayout extends StatefulWidget {
   final String venueLabel;
   final String feeLabel;
   final String prizeLabel;
+  final bool isTeam;
   final String teamLabel;
   final String about;
   final String formatText;
@@ -300,6 +318,7 @@ class _EventDetailSheetLayout extends StatefulWidget {
     required this.venueLabel,
     required this.feeLabel,
     required this.prizeLabel,
+    required this.isTeam,
     required this.teamLabel,
     required this.about,
     required this.formatText,
@@ -368,7 +387,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     }
     _loadResults();
     if (cachedStatus == null ||
-        (_liveRegistered && widget.teamLabel == 'Team' && _teamDetails == null)) {
+        (_liveRegistered && widget.isTeam && _teamDetails == null)) {
       _loadRegistrationAndTeam();
     }
   }
@@ -401,7 +420,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
 
   Future<void> _loadRegistrationAndTeam() async {
     try {
-      final isTeamEvent = widget.teamLabel == 'Team';
+      final isTeamEvent = widget.isTeam;
       final status = await TeamResultRepo.fetchRegistrationStatus(widget.eventId);
       final isReg = status['registered'] == true || widget.isRegistered;
       int? teamId = (status['teamId'] as int?) ??
@@ -459,7 +478,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
   void _onExtentChanged() {
     if (!mounted || _isDismissing) return;
     final extent = _sheetController.size;
-    if ((extent - _sheetExtent).abs() > 0.005) {
+    if ((extent - _sheetExtent).abs() > 0.001) {
       setState(() => _sheetExtent = extent);
     }
     // Only dismiss AFTER the user releases their finger — never mid-drag!
@@ -642,7 +661,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
   Future<void> _onRegisterTap() async {
     if (_isCheckingReg || widget.isLoading || _isSweepingRegister) return;
     if (_liveRegistered || widget.isRegistered) {
-      if (widget.teamLabel == 'Team' && (_teamDetails != null || _isLoadingTeam)) {
+      if (widget.isTeam && (_teamDetails != null || _isLoadingTeam)) {
         HapticFeedback.selectionClick();
         setState(() => _teamExpanded = !_teamExpanded);
       }
@@ -749,6 +768,10 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
     final expandT = ((_sheetExtent - 0.58) / (1.0 - 0.58)).clamp(0.0, 1.0);
     final heroFade = (1.0 - expandT * 1.4).clamp(0.0, 1.0);
     final compactHeaderT = ((expandT - 0.55) / 0.45).clamp(0.0, 1.0);
+    // Smooth, continuous cross-fade for the 3-line metadata summary as the
+    // hero pills disappear on the way to fullscreen.
+    final metaReveal = const Cubic(0.22, 1.0, 0.36, 1.0)
+        .transform(((expandT - 0.42) / 0.58).clamp(0.0, 1.0));
     final heroHeight = screenH * 0.46;
     // Animate sheet top corners (32 -> 0 fullscreen feel)
     final sheetRadius = lerpDouble(32.0, 0.0, expandT)!;
@@ -950,6 +973,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           ),
 
         // 2x3 grid of accent-tinted frosted stat pills floating over the hero photo
+        // (fades away smoothly as the sheet expands to fullscreen)
         if (heroFade > 0.05)
           Positioned(
             left: ExcelSpacing.pageMargin,
@@ -1261,6 +1285,18 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                   },
                                 ),
                               ],
+                            ),
+                            SizedBox(height: 14 * metaReveal),
+                            Align(
+                              alignment: Alignment.topLeft,
+                              heightFactor: metaReveal,
+                              child: Opacity(
+                                opacity: metaReveal,
+                                child: Transform.translate(
+                                  offset: Offset(0, (1.0 - metaReveal) * 10),
+                                  child: _buildMetaStrip(context),
+                                ),
+                              ),
                             ),
                             const SizedBox(height: 18),
 
@@ -1768,6 +1804,73 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           );
         },
       ),
+    );
+  }
+
+  /// Three-line, text-only metadata summary revealed in the expanded/fullscreen
+  /// sheet, where the 6 frosted hero pills fade away.
+  Widget _buildMetaStrip(BuildContext context) {
+    final scheme = context.excelColors;
+
+    Widget item(String label, String value) {
+      return Expanded(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$label: ',
+                style: ExcelTypography.labelSm(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                ).copyWith(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+              TextSpan(
+                text: value,
+                style: ExcelTypography.flex(
+                  fontSize: 12.5,
+                  wght: 840,
+                  wdth: 100,
+                  rond: 40,
+                  slnt: -2,
+                  color: scheme.onSurface,
+                  tabularNums: true,
+                ),
+              ),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            item('Date', widget.dateLabel),
+            const SizedBox(width: 10),
+            item('Time', widget.timeLabel),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            item('Venue', widget.venueLabel),
+            const SizedBox(width: 10),
+            item('Prize', widget.prizeLabel),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            item('Entry', widget.feeLabel),
+            const SizedBox(width: 10),
+            item('Team', widget.teamLabel),
+          ],
+        ),
+      ],
     );
   }
 

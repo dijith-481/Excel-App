@@ -56,7 +56,9 @@ class EventDetailBloc extends Bloc<EventDetailEvent, EventDetailState> {
       emit(
         RegistrationSuccess(
           event: eventDetail,
-          registrationLink: 'https://excelmec.org/$path/${eventDetail.id}',
+          registrationLink: event.registrationLink.trim().isNotEmpty
+              ? event.registrationLink.trim()
+              : 'https://excelmec.org/$path/${eventDetail.id}',
         ),
       );
     } catch (e) {

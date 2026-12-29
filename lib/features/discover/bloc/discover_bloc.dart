@@ -10,6 +10,7 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
 
   DiscoverBloc({required this.eventRepo}) : super(DiscoverInitial()) {
     on<LoadEventsEvent>(_onLoadEvents);
+    on<RefreshEventsEvent>(_onRefreshEvents);
     on<FilterEventsByCategoryEvent>(_onFilterEvents);
     on<SearchEventsEvent>(_onSearchEvents);
   }
@@ -44,6 +45,26 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
           DiscoverError(
             message:
                 'Failed to load events. Please check your connection and try again.',
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _onRefreshEvents(
+    RefreshEventsEvent event,
+    Emitter<DiscoverState> emit,
+  ) async {
+    try {
+      final fresh = await eventRepo.fetchEvents();
+      _allEvents = fresh;
+      emit(DiscoverLoaded(events: _allEvents, filteredEvents: _allEvents));
+    } catch (e) {
+      if (_allEvents.isEmpty) {
+        emit(
+          DiscoverError(
+            message:
+                'Failed to refresh events. Please check your connection and try again.',
           ),
         );
       }

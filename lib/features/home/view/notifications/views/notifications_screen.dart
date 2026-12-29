@@ -10,7 +10,6 @@ import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -96,35 +95,6 @@ class _WinnerNotificationsFeedState extends State<_WinnerNotificationsFeed> {
     );
     if (alerts.isNotEmpty) {
       NotificationService.markAllSeen(alerts.map((a) => a.eventId));
-      return alerts;
-    }
-    if (kDebugMode) {
-      return const [
-        WinnerAlert(
-          eventId: 34,
-          eventName: 'Reverse Coding',
-          summary: '1st: Team ByteForce · 2nd: NullPointers · 3rd: SegFault',
-          isRegistered: true,
-          isLiked: true,
-          isUnread: true,
-        ),
-        WinnerAlert(
-          eventId: 12,
-          eventName: 'CyberQuest',
-          summary: '1st: ZeroDay Crew · 2nd: Kernel Panic · 3rd: CipherX',
-          isRegistered: false,
-          isLiked: true,
-          isUnread: true,
-        ),
-        WinnerAlert(
-          eventId: 19,
-          eventName: 'Hack for Tomorrow',
-          summary: 'Finalist shortlist published — check the event podium.',
-          isRegistered: true,
-          isLiked: false,
-          isUnread: false,
-        ),
-      ];
     }
     return alerts;
   }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exact filled-wireframe silhouette of the Excel 2026 emblem in crisp white on primary magenta splash. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:name="excel_mark_light"
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <!-- Upper ribbon arm tapering down-right across the center into lower-right curve -->
+        <path
+            android:name="ribbon_primary"
+            android:pathData="M34,26 C31,39 39,50 53,57 C66,64 76,71 71,78 C66,83 56,77 49,69 C41,61 32,63 31,73 C30,82 40,83 50,75 C62,65 71,48 72,38 C73,31 66,31 61,38"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="6.0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:trimPathEnd="0" />
+        <!-- Orbital sphere with slight tail spike from the original emblem -->
+        <path
+            android:name="orbital_dot"
+            android:pathData="M61.5,38.8m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0"
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0" />
+    </group>
+</vector>

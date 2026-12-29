@@ -2,6 +2,9 @@ abstract class DiscoverEvent {}
 
 class LoadEventsEvent extends DiscoverEvent {}
 
+/// Explicit user-initiated pull-to-refresh: always hits the network.
+class RefreshEventsEvent extends DiscoverEvent {}
+
 class FilterEventsByCategoryEvent extends DiscoverEvent {
   final String category;
   final String type; // 'events' or 'competitions'

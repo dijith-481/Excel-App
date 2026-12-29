@@ -46,6 +46,10 @@ class _DevCredit {
   final double letterSpacing;
   final bool underline;
   final bool is2026;
+  // Retained as optional defaults so hot reload stays compatible with the
+  // running const class shape (they no longer affect the entrance).
+  final double delay;
+  final Offset entryDrift;
 
   const _DevCredit({
     required this.name,
@@ -62,17 +66,20 @@ class _DevCredit {
     required this.letterSpacing,
     this.underline = false,
     this.is2026 = false,
+    this.delay = 0.0,
+    this.entryDrift = Offset.zero,
   });
 }
 
+/// Balanced vertical bands with loose, organic horizontal offsets so the wall
+/// breathes evenly around the emblem like a set of scattered signatures.
 const List<_DevCredit> _credits = [
-  // Top crown
   _DevCredit(
     name: 'Pranav M',
     email: 'pranavm265@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(-0.24, -0.92),
-    rotation: -0.05,
+    alignment: Alignment(-0.50, -0.80),
+    rotation: -0.06,
     color: Color(0xFFFFC2DA),
     fontSize: 31,
     wght: 860,
@@ -86,7 +93,7 @@ const List<_DevCredit> _credits = [
     name: 'Anet Davis',
     email: 'anetndavis@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(0.74, -0.82),
+    alignment: Alignment(0.44, -0.78),
     rotation: 0.045,
     color: Colors.white,
     fontSize: 25,
@@ -96,12 +103,11 @@ const List<_DevCredit> _credits = [
     slnt: -8,
     letterSpacing: 0.1,
   ),
-  // Upper flanks
   _DevCredit(
     name: 'Nived R S',
     email: 'nivedrsalini@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(-0.78, -0.62),
+    alignment: Alignment(-0.55, -0.30),
     rotation: 0.04,
     color: Color(0xFFFFD4BE),
     fontSize: 25,
@@ -115,8 +121,8 @@ const List<_DevCredit> _credits = [
     name: 'Ashwin Sajeev',
     email: 'ashmercesletifercoc@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(0.22, -0.54),
-    rotation: -0.035,
+    alignment: Alignment(0.48, -0.31),
+    rotation: -0.04,
     color: Color(0xFFB5F5EE),
     fontSize: 22,
     wght: 780,
@@ -126,16 +132,57 @@ const List<_DevCredit> _credits = [
     letterSpacing: -0.4,
     underline: true,
   ),
-  // Mid band — Dijith & Niranjana paired off-center on the left,
-  // counterbalanced symmetrically by Isha & Joe on the right.
+  _DevCredit(
+    name: 'Aaron Kurian Abraham',
+    email: 'aaronkuriabraham@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(-0.14, 0.28),
+    rotation: -0.02,
+    color: Color(0xFFFDE68A),
+    fontSize: 20,
+    wght: 540,
+    wdth: 102,
+    rond: 85,
+    slnt: -9,
+    letterSpacing: 0.1,
+  ),
+  _DevCredit(
+    name: 'Joe Cyriac',
+    email: 'joecyriac20@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.12, 0.50),
+    rotation: -0.05,
+    color: Color(0xFFFFD4BE),
+    fontSize: 26,
+    wght: 860,
+    wdth: 84,
+    rond: 100,
+    slnt: -10,
+    letterSpacing: -0.5,
+    underline: true,
+  ),
+  _DevCredit(
+    name: 'Isha Paulin I B',
+    email: 'ishapaulinib246@gmail.com',
+    role: 'Contributed to 2025 app',
+    alignment: Alignment(0.48, 0.84),
+    rotation: 0.045,
+    color: Color(0xFFFFC2DA),
+    fontSize: 21,
+    wght: 620,
+    wdth: 30,
+    rond: 28,
+    slnt: -9,
+    letterSpacing: 0.2,
+  ),
   _DevCredit(
     name: 'Dijith Dinesh',
     email: 'dijithdinesh481@gmail.com',
     role: 'Revamped for 2026',
-    alignment: Alignment(-0.74, -0.18),
+    alignment: Alignment(-0.32, 0.74),
     rotation: -0.025,
     color: Colors.white,
-    fontSize: 28,
+    fontSize: 25,
     wght: 920,
     wdth: 110,
     rond: 100,
@@ -148,8 +195,8 @@ const List<_DevCredit> _credits = [
     name: 'Niranjana A',
     email: 'niranjana6002@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(-0.22, 0.24),
-    rotation: 0.02,
+    alignment: Alignment(-0.42, 0.88),
+    rotation: 0.035,
     color: Color(0xFFB5F5EE),
     fontSize: 22,
     wght: 540,
@@ -160,41 +207,11 @@ const List<_DevCredit> _credits = [
     underline: true,
   ),
   _DevCredit(
-    name: 'Isha Paulin I B',
-    email: 'ishapaulinib246@gmail.com',
-    role: 'Contributed to 2025 app',
-    alignment: Alignment(0.74, -0.34),
-    rotation: 0.03,
-    color: Color(0xFFFFC2DA),
-    fontSize: 21,
-    wght: 620,
-    wdth: 84,
-    rond: 28,
-    slnt: -9,
-    letterSpacing: 0.2,
-  ),
-  _DevCredit(
-    name: 'Joe Cyriac',
-    email: 'joecyriac20@gmail.com',
-    role: 'Contributed to 2025 app',
-    alignment: Alignment(0.66, 0.16),
-    rotation: -0.04,
-    color: Color(0xFFFFD4BE),
-    fontSize: 26,
-    wght: 860,
-    wdth: 84,
-    rond: 100,
-    slnt: -10,
-    letterSpacing: -0.5,
-    underline: true,
-  ),
-  // Lower band — grounded left flank + wide centerpiece along bottom
-  _DevCredit(
     name: 'Anjana Anoop',
     email: 'anjanaanoop60@gmail.com',
     role: 'Contributed to 2025 app',
-    alignment: Alignment(-0.70, 0.56),
-    rotation: -0.03,
+    alignment: Alignment(0.08, -0.56),
+    rotation: 0.03,
     color: Colors.white,
     fontSize: 24,
     wght: 840,
@@ -203,20 +220,6 @@ const List<_DevCredit> _credits = [
     slnt: -8,
     letterSpacing: -0.4,
     underline: true,
-  ),
-  _DevCredit(
-    name: 'Aaron Kurian Abraham',
-    email: 'aaronkuriabraham@gmail.com',
-    role: 'Contributed to 2025 app',
-    alignment: Alignment(0.32, 0.68),
-    rotation: -0.015,
-    color: Color(0xFFFDE68A),
-    fontSize: 20,
-    wght: 540,
-    wdth: 102,
-    rond: 85,
-    slnt: -9,
-    letterSpacing: 0.1,
   ),
 ];
 
@@ -318,32 +321,59 @@ class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
                     duration: const Duration(milliseconds: 480),
                     curve: const Cubic(0.22, 1.0, 0.36, 1.0),
                     scale: hasSelection ? 1.48 : 1.0,
-                    child: const _Credits2026Mark(size: 92),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 420),
+                      switchInCurve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.78, end: 1.0)
+                              .animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: (hasSelection && !(_selected?.is2026 ?? true))
+                          ? SizedBox(
+                              key: const ValueKey('credits-logo-2025'),
+                              width: 92,
+                              height: 92,
+                              child: Image.asset(
+                                'assets/logos/marks/2025.png',
+                                fit: BoxFit.contain,
+                              ),
+                            )
+                          : const _Credits2026Mark(
+                              key: ValueKey('credits-logo-2026'),
+                              size: 92,
+                            ),
+                    ),
                   ),
                 ),
               ),
             ),
 
-            // Scattered handwritten-feeling Google Sans Flex signatures.
-            // Tapping any name smoothly glides it to center, straightens its tilt,
-            // scales it up, and fades all other names away!
+            // Handwritten-feeling Google Sans Flex signatures on balanced bands.
+            // All names bloom together with one calm settle; tapping any name
+            // glides it to center, straightens its tilt, and fades the rest away!
             ...List.generate(_credits.length, (i) {
               final dev = _credits[i];
               final isSelected = _selected?.name == dev.name;
-              final start = 0.08 + (i * 0.065).clamp(0.0, 0.62);
 
-              final restX = dev.alignment.x * (size.width * 0.42);
+              final restX = dev.alignment.x * (size.width * 0.38);
               final restY = dev.alignment.y * (size.height * 0.34);
 
               return AnimatedBuilder(
                 animation: _controller,
                 builder: (context, child) {
-                  final raw =
-                      ((_controller.value - start) / 0.45).clamp(0.0, 1.0);
+                  final raw = ((_controller.value - 0.06) / 0.62).clamp(
+                    0.0,
+                    1.0,
+                  );
                   final slide = const Cubic(0.05, 0.7, 0.1, 1.0).transform(raw);
                   final entranceFade =
                       Curves.easeOut.transform((raw / 0.65).clamp(0.0, 1.0));
-                  final entranceScale = 0.60 + 0.40 * slide;
+                  final entranceScale = 0.72 + 0.28 * slide;
 
                   final targetOffset = isSelected
                       ? const Offset(0, -10)
@@ -548,8 +578,8 @@ class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
               right: ExcelSpacing.pageMargin,
               bottom: bottomPad + ExcelSpacing.md,
               child: Container(
-                width: 68,
-                height: 68,
+                width: 76,
+                height: 76,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withValues(alpha: 0.20),
@@ -610,7 +640,7 @@ class _SignatureUnderlinePainter extends CustomPainter {
 class _Credits2026Mark extends StatelessWidget {
   final double size;
 
-  const _Credits2026Mark({required this.size});
+  const _Credits2026Mark({super.key, required this.size});
 
   @override
   Widget build(BuildContext context) {

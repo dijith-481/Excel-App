@@ -11,6 +11,7 @@ import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
+import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/data/models/profile_model.dart';
 import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
@@ -301,6 +302,9 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
   String _searchQuery = '';
   bool _isSearchFocused = false;
   bool _pullSearchArmed = false;
+  bool _pullRefreshArmed = false;
+  bool _isPullRefreshing = false;
+  final PullToSearchGesture _pullGesture = PullToSearchGesture();
   int _lastFocusTick = 0;
 
   @override
@@ -346,6 +350,39 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _searchFocusNode.requestFocus();
     });
+  }
+
+  Future<void> _runPullRefresh() async {
+    if (_isPullRefreshing) return;
+    final started = DateTime.now();
+    _pullGesture.reset();
+    setState(() => _isPullRefreshing = true);
+    HapticFeedback.mediumImpact();
+    try {
+      final bloc = context.read<ProfileBloc>();
+      final done = bloc.stream
+          .firstWhere(
+            (s) =>
+                s is ProfileLoaded ||
+                s is ProfileSignedOut ||
+                s is ProfileError,
+          )
+          .timeout(const Duration(seconds: 12));
+      bloc.add(LoadProfileData());
+      await done;
+    } catch (_) {
+      // Keep cached profile if refresh fails; loader still dismisses cleanly.
+    } finally {
+      final remaining =
+          const Duration(milliseconds: 750) - DateTime.now().difference(started);
+      if (remaining > Duration.zero) {
+        await Future<void>.delayed(remaining);
+      }
+      if (mounted) {
+        setState(() => _isPullRefreshing = false);
+        _pullSearchProgress.value = 0.0;
+      }
+    }
   }
 
   List<EventModel> _filterEvents(List<EventModel> source) {
@@ -646,7 +683,12 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
       children: [
         Listener(
           onPointerUp: (_) {
-            if (_pullSearchArmed) {
+            if (_pullRefreshArmed) {
+              _pullRefreshArmed = false;
+              _pullSearchArmed = false;
+              _pullSearchProgress.value = 0.0;
+              _runPullRefresh();
+            } else if (_pullSearchArmed) {
               _pullSearchArmed = false;
               _pullSearchProgress.value = 0.0;
               if (_isSearchFocused || _searchQuery.isNotEmpty) {
@@ -668,20 +710,38 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
             if (notification is ScrollEndNotification) {
               _pullSearchProgress.value = 0.0;
               _pullSearchArmed = false;
+              _pullRefreshArmed = false;
+              _pullGesture.reset();
             }
             if (notification is ScrollUpdateNotification) {
-              if (notification.dragDetails != null) {
-                final pull =
-                    (-notification.metrics.pixels / 48.0).clamp(0.0, 1.0);
+              if (notification.dragDetails != null && !_isPullRefreshing) {
+                final overscroll = (-notification.metrics.pixels).clamp(
+                  0.0,
+                  double.infinity,
+                );
+                final pull = PullToSearchMetrics.progressForOverscroll(
+                  notification.metrics.pixels,
+                );
                 if ((pull - _pullSearchProgress.value).abs() > 0.01) {
                   _pullSearchProgress.value = pull;
                 }
-                if (pull >= 1.0) {
+                final slowPulled = _pullGesture.shouldArmRefresh(overscroll);
+                if (pull >= PullToSearchMetrics.refreshArm && slowPulled) {
+                  if (!_pullRefreshArmed) {
+                    _pullRefreshArmed = true;
+                    _pullSearchArmed = false;
+                    HapticFeedback.mediumImpact();
+                  }
+                } else if (pull < PullToSearchMetrics.refreshDisarm) {
+                  _pullRefreshArmed = false;
+                }
+                if (pull >= PullToSearchMetrics.searchArm &&
+                    pull < PullToSearchMetrics.refreshStageStart) {
                   if (!_pullSearchArmed) {
                     _pullSearchArmed = true;
                     HapticFeedback.selectionClick();
                   }
-                } else if (pull < 0.72 && _pullSearchArmed) {
+                } else if (pull < PullToSearchMetrics.searchDisarm) {
                   _pullSearchArmed = false;
                 }
               } else if (_pullSearchProgress.value != 0.0) {
@@ -815,6 +875,40 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                       width: 112,
                                       height: 112,
                                       fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.topLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: _FrostedCircleIcon(
+                                      icon: HugeIcons
+                                          .strokeRoundedNotification02,
+                                      onTap: () {
+                                        showModalBottomSheet<dynamic>(
+                                          isScrollControlled: true,
+                                          useRootNavigator: true,
+                                          backgroundColor: Colors.transparent,
+                                          barrierColor: Colors.black
+                                              .withValues(alpha: 0.16),
+                                          shape: const RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.only(
+                                              topLeft: Radius.circular(32),
+                                              topRight: Radius.circular(32),
+                                            ),
+                                          ),
+                                          context: context,
+                                          builder: (sheetCtx) =>
+                                              PredictiveBackWrapper(
+                                            onBack: () =>
+                                                Navigator.of(sheetCtx).pop(),
+                                            child:
+                                                notificationsModal(sheetCtx),
+                                          ),
+                                          isDismissible: true,
+                                        );
+                                      },
                                     ),
                                   ),
                                 ),
@@ -1209,6 +1303,7 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
           progress: _pullSearchProgress,
           topOffset: hideProfileCard ? topPad + 64 : topPad + 16,
           isSearchActive: hideProfileCard,
+          isRefreshing: _isPullRefreshing,
         ),
 
         // Floating swipeable Registered | Liked pill switcher above nav bar only
