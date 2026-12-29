@@ -1,30 +1,41 @@
-import 'package:excelapp2025/core/services/image_cache_service.dart';
+import 'dart:ui';
+
 import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/favorites/favorites_event.dart';
 import 'package:excelapp2025/core/favorites/favorites_state.dart';
+import 'package:excelapp2025/core/services/image_cache_service.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/features/discover/data/models/event_model.dart';
+import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_bloc.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_event.dart';
 import 'package:excelapp2025/features/event_detail/bloc/event_detail_state.dart';
 import 'package:excelapp2025/features/event_detail/data/models/event_detail_model.dart';
 import 'package:excelapp2025/features/event_detail/data/repository/event_detail_repo.dart';
-import 'package:excelapp2025/features/event_detail/widgets/event_details_grid.dart';
-import 'package:excelapp2025/features/event_detail/widgets/footer_tabs.dart';
-import 'package:excelapp2025/features/event_detail/widgets/about_tab.dart';
-import 'package:excelapp2025/features/event_detail/widgets/format_tab.dart';
-import 'package:excelapp2025/features/event_detail/widgets/rules_tab.dart';
-import 'package:excelapp2025/features/event_detail/widgets/contact_tab.dart';
-import 'package:excelapp2025/features/profile/view/profile_screen.dart';
-import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
+import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
+import 'package:excelapp2025/features/profile/view/profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class EventDetailScreen extends StatelessWidget {
   final int eventId;
+  final EventModel? previewEvent;
+  final Animation<double>? routeAnimation;
+  final Rect? originRect;
 
-  const EventDetailScreen({super.key, required this.eventId});
+  const EventDetailScreen({
+    super.key,
+    required this.eventId,
+    this.previewEvent,
+    this.routeAnimation,
+    this.originRect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -32,13 +43,26 @@ class EventDetailScreen extends StatelessWidget {
       create: (context) =>
           EventDetailBloc(eventDetailRepo: EventDetailRepo())
             ..add(LoadEventDetailEvent(eventId)),
-      child: const EventDetailScreenView(),
+      child: EventDetailScreenView(
+        previewEvent: previewEvent,
+        routeAnimation: routeAnimation,
+        originRect: originRect,
+      ),
     );
   }
 }
 
 class EventDetailScreenView extends StatefulWidget {
-  const EventDetailScreenView({super.key});
+  final EventModel? previewEvent;
+  final Animation<double>? routeAnimation;
+  final Rect? originRect;
+
+  const EventDetailScreenView({
+    super.key,
+    this.previewEvent,
+    this.routeAnimation,
+    this.originRect,
+  });
 
   @override
   State<EventDetailScreenView> createState() => _EventDetailScreenViewState();
@@ -47,359 +71,150 @@ class EventDetailScreenView extends StatefulWidget {
 class _EventDetailScreenViewState extends State<EventDetailScreenView> {
   int _selectedTabIndex = 0;
 
+  static const _tabs = [
+    (label: 'About', icon: HugeIcons.strokeRoundedInformationCircle),
+    (label: 'Format', icon: HugeIcons.strokeRoundedLayers01),
+    (label: 'Rules', icon: HugeIcons.strokeRoundedLegalHammer),
+    (label: 'Contact', icon: HugeIcons.strokeRoundedCall),
+  ];
+
   @override
   Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+
     return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset('assets/images/discover_bg.png', fit: BoxFit.cover),
-          SafeArea(
-            child: BlocListener<EventDetailBloc, EventDetailState>(
-              listener: (context, state) {
-                if (state is RegistrationSuccess) {
-                  // Open external registration link
-                  _launchRegistrationLink(context, state.registrationLink);
-                } else if (state is RegistrationRequiresLogin) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Please login to continue'),
-                      backgroundColor: Colors.orange,
+      backgroundColor: Colors.transparent,
+      body: BlocListener<EventDetailBloc, EventDetailState>(
+        listener: (context, state) {
+          if (state is RegistrationSuccess) {
+            _launchRegistrationLink(context, state.registrationLink);
+          } else if (state is RegistrationRequiresLogin) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Please login to continue'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            );
+          } else if (state is RegistrationRequiresProfile) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Please complete your profile to register'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+            final bloc = ProfileBloc();
+            bloc.add(LoadProfileData());
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => CreateAccScreen(mode: CreateAccMode.UPDATE),
+              ),
+            );
+          } else if (state is RegistrationFailed) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+        },
+        child: BlocBuilder<EventDetailBloc, EventDetailState>(
+          builder: (context, state) {
+            final loadedEvent = _getEventFromState(state);
+            final preview = widget.previewEvent;
+
+            // Show instant frosted hero sheet using previewEvent if API is loading/unavailable
+            if (loadedEvent == null && preview == null) {
+              if (state is EventDetailLoading) {
+                return Center(
+                  child: CircularProgressIndicator(
+                    valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
+                  ),
+                );
+              }
+              return Center(
+                child: Text(
+                  'Failed to load event details',
+                  style: ExcelTypography.bodyMd(color: Colors.white70),
+                ),
+              );
+            }
+
+            final id = loadedEvent?.id ?? preview!.id;
+            final name = loadedEvent?.name ?? preview!.name;
+            final icon = loadedEvent?.icon ?? preview!.icon;
+            final category = loadedEvent?.category ?? preview!.category;
+            final eventType = loadedEvent?.eventType ?? preview!.eventType;
+            final venue = loadedEvent?.venue ?? preview!.venue;
+            final datetime = loadedEvent?.datetime ?? preview!.datetime;
+            final prizeMoney = loadedEvent?.prizeMoney ?? preview!.prizeMoney;
+            final isTeam = loadedEvent?.isTeam ?? preview!.isTeam;
+            final about = (loadedEvent?.about.isNotEmpty == true)
+                ? loadedEvent!.about
+                : (preview?.about ?? '');
+            final formatText = loadedEvent?.format ?? '';
+            final rulesText = loadedEvent?.rules ?? '';
+            final entryFee = loadedEvent?.entryFee ?? 0;
+            final regLink = loadedEvent?.registrationLink ?? '';
+            final isRegistered = loadedEvent?.registration != null;
+            final isLoading = state is RegistrationLoading;
+
+            final accent = preview != null
+                ? eventAccentColor(preview)
+                : scheme.primary;
+
+            return _EventDetailSheetLayout(
+              eventId: id,
+              name: name,
+              icon: icon,
+              subtitle: '$category  •  Excel 2026',
+              typeLabel: eventType.isNotEmpty
+                  ? eventType[0].toUpperCase() + eventType.substring(1)
+                  : 'Event',
+              dateLabel: DateFormat('MMM dd').format(datetime.toLocal()),
+              timeLabel: DateFormat('h:mm a').format(datetime.toLocal()),
+              venueLabel: venue.split(',').first.trim(),
+              feeLabel: entryFee > 0 ? '₹$entryFee' : '₹0',
+              prizeLabel: (prizeMoney != null && prizeMoney > 0)
+                  ? '₹${NumberFormat('#,##,###').format(prizeMoney)}'
+                  : 'Free',
+              teamLabel: isTeam ? 'Team' : 'Solo',
+              about: about,
+              formatText: formatText,
+              rulesText: rulesText,
+              eventHead1: loadedEvent?.eventHead1,
+              eventHead2: loadedEvent?.eventHead2,
+              accent: accent,
+              routeAnimation: widget.routeAnimation,
+              originRect: widget.originRect,
+              selectedTabIndex: _selectedTabIndex,
+              onTabSelected: (i) => setState(() => _selectedTabIndex = i),
+              isRegistered: isRegistered,
+              isLoading: isLoading,
+              onRegister: () {
+                if (loadedEvent != null && regLink.isNotEmpty) {
+                  _launchRegistrationLink(context, regLink);
+                } else if (loadedEvent != null) {
+                  context.read<EventDetailBloc>().add(
+                    RegisterForEventEvent(
+                      eventId: id,
+                      registrationLink: regLink,
                     ),
                   );
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ProfileScreen()),
-                  );
-                } else if (state is RegistrationRequiresProfile) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Please complete your profile to register'),
-                      backgroundColor: Colors.orange,
-                    ),
-                  );
-                  final bloc = ProfileBloc();
-                  bloc.add(LoadProfileData());
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          CreateAccScreen(mode: CreateAccMode.UPDATE),
-                    ),
-                  );
-                } else if (state is RegistrationFailed) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(state.message),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                } else {
+                  launchUrl(Uri.parse('https://excelmec.org'));
                 }
               },
-              child: BlocBuilder<EventDetailBloc, EventDetailState>(
-                builder: (context, state) {
-                  if (state is EventDetailLoading) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          Color(0xFFF7B83F),
-                        ),
-                      ),
-                    );
-                  }
-
-                  if (state is EventDetailError) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.error_outline,
-                            color: Colors.white70,
-                            size: 48,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Failed to load event details',
-                            style: GoogleFonts.mulish(
-                              color: Colors.white70,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            state.message,
-                            style: GoogleFonts.mulish(
-                              color: Colors.white54,
-                              fontSize: 13,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  // Get event from any state that contains it
-                  final event = _getEventFromState(state);
-                  if (event == null) {
-                    return const SizedBox.shrink();
-                  }
-
-                  final isLoading = state is RegistrationLoading;
-
-                  return Column(
-                    children: [
-                      _buildHeader(),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            children: [
-                              _buildEventIcon(event),
-                              const SizedBox(height: 16),
-                              _buildEventName(event),
-                              const SizedBox(height: 32),
-                              EventDetailsGrid(event: event),
-                              const SizedBox(height: 24),
-                              _buildRegisterButton(event, isLoading),
-                              _buildRegistrationStatus(event),
-                              const SizedBox(height: 24),
-                              _buildTabContent(event),
-                              const SizedBox(height: 24),
-                            ],
-                          ),
-                        ),
-                      ),
-                      FooterTabs(
-                        selectedIndex: _selectedTabIndex,
-                        onTabSelected: (index) =>
-                            setState(() => _selectedTabIndex = index),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return BlocBuilder<EventDetailBloc, EventDetailState>(
-      builder: (context, state) {
-        final eventId = (state is EventDetailLoaded) ? state.event.id : 0;
-
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back, color: Colors.white),
-                onPressed: () => Navigator.pop(context),
-              ),
-              BlocBuilder<FavoritesBloc, FavoritesState>(
-                builder: (context, favState) {
-                  final isFavorite = favState.isFavorite(eventId);
-                  return IconButton(
-                    icon: Icon(
-                      isFavorite
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border,
-                      color: isFavorite
-                          ? const Color(0xFFD56807)
-                          : Colors.white,
-                      size: 28,
-                    ),
-                    onPressed: eventId > 0
-                        ? () {
-                            context.read<FavoritesBloc>().add(
-                              ToggleFavoriteEvent(eventId),
-                            );
-                          }
-                        : null,
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildEventIcon(EventDetailModel event) {
-    return Container(
-      width: 120,
-      height: 120,
-      decoration: const BoxDecoration(shape: BoxShape.circle),
-      child: ClipOval(
-        child: event.icon.isNotEmpty
-            ? CachedImage(
-                imageUrl: event.icon,
-                width: 120,
-                height: 120,
-                fit: BoxFit.cover,
-                borderRadius: BorderRadius.circular(60),
-              )
-            : Container(
-                color: Colors.grey[800],
-                child: const Icon(Icons.event, color: Colors.white, size: 60),
-              ),
-      ),
-    );
-  }
-
-  Widget _buildEventName(EventDetailModel event) {
-    return Text(
-      event.name,
-      style: GoogleFonts.mulish(
-        color: Colors.white,
-        fontSize: 28,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.5,
-      ),
-      textAlign: TextAlign.center,
-    );
-  }
-
-  Widget _buildRegisterButton(EventDetailModel event, bool isLoading) {
-    final link = event.registrationLink?.trim();
-
-    // Hide button if registration link is empty or null
-    if (link == null || link.isEmpty || link == 'string' || link == 'null') {
-      return const SizedBox.shrink();
-    }
-
-    // Hide button if registration is not needed
-    if (!event.needRegistration) {
-      return const SizedBox.shrink();
-    }
-
-    // Hide button if registration is closed
-    if (event.registrationOpen == false) {
-      return const SizedBox.shrink();
-    }
-
-    // Hide button if registration end date is in the past
-    if (event.registrationEndDate != null) {
-      final now = DateTime.now();
-      if (event.registrationEndDate!.isBefore(now)) {
-        return const SizedBox.shrink();
-      }
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(
-        width: 184,
-        height: 50,
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.85),
-          border: Border.all(color: const Color(0xFF691701), width: 1),
-          borderRadius: BorderRadius.circular(30),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: isLoading
-                ? null
-                : () {
-                    context.read<EventDetailBloc>().add(
-                      RegisterForEventEvent(
-                        eventId: event.id,
-                        registrationLink: link,
-                      ),
-                    );
-                  },
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (isLoading)
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Color(0xFF691701),
-                      ),
-                      strokeWidth: 2,
-                    ),
-                  )
-                else ...[
-                  Text(
-                    'Register',
-                    style: GoogleFonts.mulish(
-                      color: const Color(0xFF691701),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(
-                    Icons.arrow_forward,
-                    color: Color(0xFF691701),
-                    size: 20,
-                  ),
-                ],
-              ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
-  }
-
-  Widget _buildRegistrationStatus(EventDetailModel event) {
-    final link = event.registrationLink?.trim();
-    final hasValidLink =
-        link != null && link.isNotEmpty && link != 'string' && link != 'null';
-
-    // Show "Registration closes on [date]" below button if button is visible and date is available
-    final buttonVisible =
-        hasValidLink &&
-        event.needRegistration &&
-        event.registrationOpen == true &&
-        (event.registrationEndDate == null ||
-            event.registrationEndDate!.isAfter(DateTime.now()));
-
-    if (buttonVisible && event.registrationEndDate != null) {
-      final formattedDate = _formatDate(event.registrationEndDate!);
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text(
-          'Registration closes on $formattedDate',
-          style: GoogleFonts.mulish(
-            color: Colors.white70,
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  String _formatDate(DateTime date) {
-    final months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
   EventDetailModel? _getEventFromState(EventDetailState state) {
@@ -412,44 +227,1399 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
     return null;
   }
 
-  Widget _buildTabContent(EventDetailModel event) {
-    switch (_selectedTabIndex) {
-      case 0:
-        return AboutTab(event: event);
-      case 1:
-        return FormatTab(event: event);
-      case 2:
-        return RulesTab(event: event);
-      case 3:
-        return ContactTab(event: event);
-      default:
-        return AboutTab(event: event);
-    }
-  }
-
-  Future<void> _launchRegistrationLink(
-    BuildContext context,
-    String link,
-  ) async {
-    try {
-      final uri = Uri.tryParse(link);
-      if (uri == null) {
-        throw 'Invalid URL format';
-      }
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
+  Future<void> _launchRegistrationLink(BuildContext context, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e.toString().contains('Invalid URL')
-                  ? 'Invalid registration link'
-                  : 'Unable to open registration link',
-            ),
-            backgroundColor: Colors.red,
-          ),
+          const SnackBar(content: Text('Could not open registration link')),
         );
       }
     }
+  }
+}
+
+class _EventDetailSheetLayout extends StatefulWidget {
+  final int eventId;
+  final String name;
+  final String icon;
+  final String subtitle;
+  final String typeLabel;
+  final String dateLabel;
+  final String timeLabel;
+  final String venueLabel;
+  final String feeLabel;
+  final String prizeLabel;
+  final String teamLabel;
+  final String about;
+  final String formatText;
+  final String rulesText;
+  final dynamic eventHead1;
+  final dynamic eventHead2;
+  final Color accent;
+  final Animation<double>? routeAnimation;
+  final Rect? originRect;
+  final int selectedTabIndex;
+  final ValueChanged<int> onTabSelected;
+  final bool isRegistered;
+  final bool isLoading;
+  final VoidCallback onRegister;
+
+  const _EventDetailSheetLayout({
+    required this.eventId,
+    required this.name,
+    required this.icon,
+    required this.subtitle,
+    required this.typeLabel,
+    required this.dateLabel,
+    required this.timeLabel,
+    required this.venueLabel,
+    required this.feeLabel,
+    required this.prizeLabel,
+    required this.teamLabel,
+    required this.about,
+    required this.formatText,
+    required this.rulesText,
+    required this.eventHead1,
+    required this.eventHead2,
+    required this.accent,
+    this.routeAnimation,
+    this.originRect,
+    required this.selectedTabIndex,
+    required this.onTabSelected,
+    required this.isRegistered,
+    required this.isLoading,
+    required this.onRegister,
+  });
+
+  @override
+  State<_EventDetailSheetLayout> createState() =>
+      _EventDetailSheetLayoutState();
+}
+
+class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout> {
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
+  double _sheetExtent = 0.58;
+  bool _isDismissing = false;
+  bool _dismissedByDrag = false;
+  bool _isPointerDown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sheetController.addListener(_onExtentChanged);
+  }
+
+  void _onExtentChanged() {
+    if (!mounted || _isDismissing) return;
+    final extent = _sheetController.size;
+    if ((extent - _sheetExtent).abs() > 0.005) {
+      setState(() => _sheetExtent = extent);
+    }
+    // Only dismiss AFTER the user releases their finger — never mid-drag!
+    if (!_isPointerDown && extent <= 0.30) {
+      _dismiss(fromDrag: true);
+    }
+  }
+
+  void _dismiss({bool fromDrag = true}) {
+    if (_isDismissing || !mounted) return;
+    setState(() {
+      _isDismissing = true;
+      _dismissedByDrag = fromDrag;
+    });
+    Navigator.of(context).pop();
+  }
+
+  void _onHandleDragUpdate(DragUpdateDetails details, double screenH) {
+    if (!_sheetController.isAttached) return;
+    final next = (_sheetController.size - details.delta.dy / screenH)
+        .clamp(0.0, 0.94);
+    _sheetController.jumpTo(next);
+  }
+
+  void _onHandleDragEnd(DragEndDetails details) {
+    if (!_sheetController.isAttached) return;
+    final size = _sheetController.size;
+    final vel = details.primaryVelocity ?? 0;
+    if (vel > 650 || size < 0.36) {
+      _dismiss(fromDrag: true);
+    } else if (vel < -450 || size > 0.74) {
+      _sheetController.animateTo(
+        0.94,
+        duration: const Duration(milliseconds: 360),
+        curve: const Cubic(0.05, 0.7, 0.1, 1.0),
+      );
+    } else {
+      _sheetController.animateTo(
+        0.58,
+        duration: const Duration(milliseconds: 360),
+        curve: const Cubic(0.05, 0.7, 0.1, 1.0),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _sheetController.removeListener(_onExtentChanged);
+    _sheetController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildMiniThumb(double size) {
+    final child = widget.icon.startsWith('assets/')
+        ? Image.asset(
+            widget.icon,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            cacheWidth: 120,
+          )
+        : widget.icon.isNotEmpty
+            ? CachedImage(
+                imageUrl: widget.icon,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                borderRadius: BorderRadius.circular(10),
+              )
+            : Container(
+                width: size,
+                height: size,
+                color: widget.accent.withValues(alpha: 0.16),
+                child: Icon(Icons.event_rounded, color: widget.accent, size: 18),
+              );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final screenH = MediaQuery.sizeOf(context).height;
+
+    // Sheet extent 0.58 (resting below hero) -> 0.94 (expanded full sheet)
+    final expandT = ((_sheetExtent - 0.58) / (0.94 - 0.58)).clamp(0.0, 1.0);
+    final heroFade = (1.0 - expandT * 1.4).clamp(0.0, 1.0);
+    final compactHeaderT = ((expandT - 0.55) / 0.45).clamp(0.0, 1.0);
+    final heroHeight = screenH * 0.46;
+    // Animate sheet top corners (32 -> 18)
+    final sheetRadius = lerpDouble(32.0, 18.0, expandT)!;
+
+    // Choreographed entrance: bg image softly fades/settles in place while sheet rises up!
+    final routeAnim = widget.routeAnimation;
+    final bgAnim = routeAnim != null
+        ? CurvedAnimation(
+            parent: routeAnim,
+            curve: const Interval(0.0, 0.72, curve: Curves.easeOutCubic),
+          )
+        : const AlwaysStoppedAnimation<double>(1.0);
+    final sheetRiseAnim = routeAnim != null
+        ? CurvedAnimation(
+            parent: routeAnim,
+            curve: const Cubic(0.05, 0.7, 0.1, 1.0),
+          )
+        : const AlwaysStoppedAnimation<double>(1.0);
+
+    return Listener(
+      onPointerDown: (_) => _isPointerDown = true,
+      onPointerUp: (_) {
+        _isPointerDown = false;
+        if (_sheetController.isAttached && _sheetController.size <= 0.30) {
+          _dismiss(fromDrag: true);
+        }
+      },
+      onPointerCancel: (_) => _isPointerDown = false,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([bgAnim, sheetRiseAnim]),
+        builder: (context, _) {
+          final bgT = bgAnim.value;
+          final riseT = sheetRiseAnim.value;
+          // Morph sheet smoothly from tapped card's vertical position up to resting height
+          final cardStartY = widget.originRect != null
+              ? (widget.originRect!.top - screenH * 0.42).clamp(0.0, screenH * 0.56)
+              : screenH * 0.52;
+          final sheetOffsetY = (1.0 - riseT) * cardStartY;
+          // Pull-down fraction when user drags sheet below resting 0.58
+          final pullDownT = ((0.58 - _sheetExtent) / 0.34).clamp(0.0, 1.0);
+          final pullBlur = pullDownT * 18.0;
+          final dynamicHeroHeight =
+              (screenH * (1.0 - _sheetExtent) + 56).clamp(heroHeight + 48, screenH);
+          final heroAlpha =
+              (bgT * (1.0 - expandT * 0.45) * (1.0 - pullDownT * 0.90))
+                  .clamp(0.0, 1.0);
+
+          final heroPhoto = Stack(
+            fit: StackFit.expand,
+            children: [
+              if (widget.icon.startsWith('assets/'))
+                Image.asset(
+                  widget.icon,
+                  fit: BoxFit.cover,
+                  cacheWidth: 960,
+                )
+              else if (widget.icon.isNotEmpty)
+                CachedImage(
+                  imageUrl: widget.icon,
+                  width: double.infinity,
+                  height: double.infinity,
+                  fit: BoxFit.cover,
+                  borderRadius: BorderRadius.zero,
+                )
+              else
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [widget.accent, const Color(0xFF1A1020)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x660E0D14),
+                      Colors.transparent,
+                      Color(0xCC0E0D14),
+                    ],
+                    stops: [0.0, 0.40, 1.0],
+                  ),
+                ),
+              ),
+            ],
+          );
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Subtle scrim behind sheet when dragged down
+              GestureDetector(
+                onTap: _dismiss,
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: (0.68 * (_sheetExtent / 0.58) * bgT).clamp(0.0, 0.68),
+                  ),
+                ),
+              ),
+
+              // Hero photo stays anchored at top: 0, stretches smoothly behind the
+              // descending sheet, AND gently blurs into soft mist while dismissing!
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: dynamicHeroHeight,
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: heroAlpha,
+                    child: Transform.scale(
+                      scale: (1.06 - bgT * 0.06) + expandT * 0.08 + pullDownT * 0.06,
+                      child: pullBlur > 0.2
+                          ? ImageFiltered(
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: pullBlur,
+                                sigmaY: pullBlur,
+                              ),
+                              child: heroPhoto,
+                            )
+                          : heroPhoto,
+                    ),
+                  ),
+                ),
+              ),
+
+        // Top circular frosted Back button
+        if (heroFade > 0.05)
+          Positioned(
+            left: ExcelSpacing.pageMargin,
+            top: topPad + 10,
+            child: Opacity(
+              opacity: (heroFade * bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+              child: Material(
+                color: Colors.white.withValues(alpha: 0.88),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _dismiss,
+                  child: const SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Center(
+                      child: Icon(
+                        Icons.chevron_left_rounded,
+                        color: Color(0xFF1C1B22),
+                        size: 26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // 2x3 grid of accent-tinted frosted stat pills floating over the hero photo
+        if (heroFade > 0.05)
+          Positioned(
+            left: ExcelSpacing.pageMargin,
+            right: ExcelSpacing.pageMargin,
+            bottom: screenH * _sheetExtent + 16,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: (heroFade * bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.calendar_today_rounded,
+                            label: 'Date',
+                            value: widget.dateLabel,
+                            accent: const Color(0xFFC81D5E),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.schedule_rounded,
+                            label: 'Time',
+                            value: widget.timeLabel,
+                            accent: const Color(0xFFD95B26),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.location_on_outlined,
+                            label: 'Venue',
+                            value: widget.venueLabel,
+                            accent: const Color(0xFF007A8C),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.payments_outlined,
+                            label: 'Entry Fee',
+                            value: widget.feeLabel,
+                            accent: const Color(0xFF6B46C1),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.emoji_events_outlined,
+                            label: 'Prize',
+                            value: widget.prizeLabel,
+                            accent: const Color(0xFFC2820A),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _HeroStatPill(
+                            icon: Icons.groups_outlined,
+                            label: 'Team',
+                            value: widget.teamLabel,
+                            accent: const Color(0xFFB83280),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // Real 2-stop DraggableScrollableSheet morphing directly from the tapped
+        // card's exact bounds (`originRect`) when opening & collapsing back on dismiss!
+        Builder(
+          builder: (context) {
+            final fullSheetTop = screenH * (1.0 - _sheetExtent);
+            final fullSheetRect = Rect.fromLTWH(
+              0,
+              fullSheetTop,
+              MediaQuery.sizeOf(context).width,
+              screenH - fullSheetTop,
+            );
+            final startRect = widget.originRect ??
+                Rect.fromLTWH(
+                  ExcelSpacing.pageMargin,
+                  fullSheetTop + 160,
+                  MediaQuery.sizeOf(context).width -
+                      ExcelSpacing.pageMargin * 2,
+                  120,
+                );
+            // If dismissed by dragging down, continue STRAIGHT DOWN off screen
+            // instead of lerping back UP to `originRect`!
+            final targetRect = _dismissedByDrag
+                ? Rect.fromLTWH(
+                    0,
+                    screenH + 24,
+                    MediaQuery.sizeOf(context).width,
+                    screenH - fullSheetTop,
+                  )
+                : startRect;
+            final morphRect = Rect.lerp(targetRect, fullSheetRect, riseT)!;
+            final bottomRadius = lerpDouble(
+              _dismissedByDrag ? 0.0 : 28.0,
+              0.0,
+              riseT,
+            )!;
+            final topRadius = lerpDouble(
+              _dismissedByDrag ? sheetRadius : 28.0,
+              sheetRadius,
+              riseT,
+            )!;
+            final contentFade = _dismissedByDrag
+                ? riseT.clamp(0.0, 1.0)
+                : ((riseT - 0.18) / 0.62).clamp(0.0, 1.0);
+
+            // When dismissing (Back button OR drag down): slide straight down at
+            // FULL height — zero shrinking from top/bottom!
+            if (_isDismissing) {
+              final slideDownY = (1.0 - riseT) * (screenH - fullSheetTop + 48);
+              return Positioned(
+                left: 0,
+                right: 0,
+                top: fullSheetTop,
+                height: screenH - fullSheetTop,
+                child: Transform.translate(
+                  offset: Offset(0, slideDownY),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(sheetRadius),
+                      topRight: Radius.circular(sheetRadius),
+                    ),
+                    child: Container(
+                      color: scheme.surface.withValues(alpha: 0.96),
+                      padding: const EdgeInsets.fromLTRB(
+                        ExcelSpacing.pageMargin,
+                        14,
+                        ExcelSpacing.pageMargin,
+                        0,
+                      ),
+                      child: SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 42,
+                                height: 4.5,
+                                decoration: BoxDecoration(
+                                  color: widget.accent.withValues(alpha: 0.34),
+                                  borderRadius: ExcelRadius.pill,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              widget.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ExcelTypography.flex(
+                                fontSize: 30,
+                                wght: 920,
+                                wdth: 108,
+                                rond: 95,
+                                slnt: -4,
+                                letterSpacing: -0.9,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.subtitle.replaceAll('  •  Excel 2026', ''),
+                              style: ExcelTypography.labelSm(
+                                color: widget.accent,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            // Opening morph: smooth Rect.lerp from tapped card -> resting sheet!
+            if (riseT < 0.992) {
+              return Positioned.fromRect(
+                rect: morphRect,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(topRadius),
+                    bottom: Radius.circular(bottomRadius),
+                  ),
+                  child: Container(
+                    color: scheme.surface.withValues(alpha: 0.96),
+                    padding: EdgeInsets.fromLTRB(
+                      ExcelSpacing.pageMargin,
+                      14,
+                      ExcelSpacing.pageMargin,
+                      0,
+                    ),
+                    child: Opacity(
+                      opacity: contentFade,
+                      child: SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 42,
+                                height: 4.5,
+                                decoration: BoxDecoration(
+                                  color: widget.accent.withValues(alpha: 0.34),
+                                  borderRadius: ExcelRadius.pill,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              widget.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ExcelTypography.flex(
+                                fontSize: 30,
+                                wght: 920,
+                                wdth: 108,
+                                rond: 95,
+                                slnt: -4,
+                                letterSpacing: -0.9,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.subtitle.replaceAll('  •  Excel 2026', ''),
+                              style: ExcelTypography.labelSm(
+                                color: widget.accent,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return DraggableScrollableSheet(
+          controller: _sheetController,
+          initialChildSize: 0.58,
+          minChildSize: 0.0,
+          maxChildSize: 0.94,
+          snap: false,
+          builder: (context, scrollController) {
+            return ClipRRect(
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(sheetRadius),
+                topRight: Radius.circular(sheetRadius),
+              ),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Container(
+                  color: scheme.surface.withValues(alpha: 0.96),
+                  child: Column(
+                    children: [
+                      // Fully draggable handle & compact header zone!
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onVerticalDragUpdate: (d) =>
+                            _onHandleDragUpdate(d, screenH),
+                        onVerticalDragEnd: _onHandleDragEnd,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 12),
+                            Center(
+                              child: Container(
+                                width: 42,
+                                height: 4.5,
+                                decoration: BoxDecoration(
+                                  color: widget.accent.withValues(alpha: 0.34),
+                                  borderRadius: ExcelRadius.pill,
+                                ),
+                              ),
+                            ),
+                            if (compactHeaderT > 0.02)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  ExcelSpacing.pageMargin,
+                                  10,
+                                  ExcelSpacing.pageMargin,
+                                  4,
+                                ),
+                                child: Opacity(
+                                  opacity: compactHeaderT,
+                                  child: Row(
+                                    children: [
+                                      _buildMiniThumb(30),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          widget.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: ExcelTypography.flex(
+                                            fontSize: 16,
+                                            wght: 820,
+                                            wdth: 104,
+                                            rond: 70,
+                                            slnt: -3,
+                                            color: scheme.onSurface,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.close_rounded,
+                                          color: scheme.onSurfaceVariant,
+                                          size: 22,
+                                        ),
+                                        onPressed: _dismiss,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox(height: 10),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          controller: scrollController,
+                          physics: const BouncingScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            ExcelSpacing.pageMargin,
+                            compactHeaderT > 0.3 ? 6 : 16,
+                            ExcelSpacing.pageMargin,
+                            bottomPad + 96,
+                          ),
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.name,
+                                        style: ExcelTypography.flex(
+                                          fontSize: 32,
+                                          wght: 920,
+                                          wdth: 108,
+                                          rond: 95,
+                                          slnt: -4,
+                                          letterSpacing: -0.9,
+                                          height: 1.02,
+                                          color: scheme.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        widget.subtitle
+                                            .replaceAll('  •  Excel 2026', ''),
+                                        style: ExcelTypography.labelSm(
+                                          color: widget.accent,
+                                        ).copyWith(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                BlocBuilder<FavoritesBloc, FavoritesState>(
+                                  builder: (context, favState) {
+                                    final isFav =
+                                        favState.isFavorite(widget.eventId);
+                                    return Material(
+                                      color: scheme.surfaceContainerHighest
+                                          .withValues(alpha: 0.6),
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () =>
+                                            context.read<FavoritesBloc>().add(
+                                                  ToggleFavoriteEvent(
+                                                    widget.eventId,
+                                                  ),
+                                                ),
+                                        child: SizedBox(
+                                          width: 44,
+                                          height: 44,
+                                          child: Center(
+                                            child: Icon(
+                                              isFav
+                                                  ? Icons.favorite_rounded
+                                                  : Icons
+                                                      .favorite_border_rounded,
+                                              color: isFav
+                                                  ? widget.accent
+                                                  : scheme.onSurfaceVariant,
+                                              size: 22,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+
+                            // Connected 3-button segmented bar (About | Format | Rules)
+                            // + separate circular Contact icon-only button (zero overflow!)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    height: 42,
+                                    padding: const EdgeInsets.all(3),
+                                    decoration: BoxDecoration(
+                                      color: widget.accent
+                                          .withValues(alpha: 0.10),
+                                      borderRadius: ExcelRadius.pill,
+                                    ),
+                                    child: LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        final segW = constraints.maxWidth / 3;
+                                        final showPill =
+                                            widget.selectedTabIndex < 3;
+                                        return Stack(
+                                          children: [
+                                            if (showPill)
+                                              AnimatedPositioned(
+                                                duration: const Duration(
+                                                  milliseconds: 240,
+                                                ),
+                                                curve: ExcelMotion.easeOut,
+                                                left: widget.selectedTabIndex *
+                                                    segW,
+                                                top: 0,
+                                                bottom: 0,
+                                                width: segW,
+                                                child: DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color: widget.accent,
+                                                    borderRadius:
+                                                        ExcelRadius.pill,
+                                                  ),
+                                                ),
+                                              ),
+                                            Positioned.fill(
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.center,
+                                                children: List.generate(3, (i) {
+                                                  final tab =
+                                                      _EventDetailScreenViewState
+                                                          ._tabs[i];
+                                                  final active =
+                                                      widget.selectedTabIndex ==
+                                                          i;
+                                                  return Expanded(
+                                                    child: GestureDetector(
+                                                      behavior: HitTestBehavior
+                                                          .opaque,
+                                                      onTap: () => widget
+                                                          .onTabSelected(i),
+                                                      child: Center(
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            HugeIcon(
+                                                              icon: tab.icon,
+                                                              size: 14,
+                                                              color: active
+                                                                  ? Colors.white
+                                                                  : widget
+                                                                      .accent,
+                                                              strokeWidth: 2,
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 4,
+                                                            ),
+                                                            Flexible(
+                                                              child: Text(
+                                                                tab.label,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: ExcelTypography
+                                                                    .labelSm(
+                                                                  color: active
+                                                                      ? Colors
+                                                                          .white
+                                                                      : widget
+                                                                          .accent,
+                                                                ).copyWith(
+                                                                  fontSize: 12,
+                                                                  height: 1.0,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  );
+                                                }),
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                // Separate Contact icon-only circle button
+                                Material(
+                                  color: widget.selectedTabIndex == 3
+                                      ? widget.accent
+                                      : widget.accent.withValues(alpha: 0.12),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => widget.onTabSelected(3),
+                                    child: SizedBox(
+                                      width: 42,
+                                      height: 42,
+                                      child: Center(
+                                        child: HugeIcon(
+                                          icon:
+                                              HugeIcons.strokeRoundedCall,
+                                          size: 18,
+                                          color: widget.selectedTabIndex == 3
+                                              ? Colors.white
+                                              : widget.accent,
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+
+                            _buildTabBody(context),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+            );
+          },
+        ),
+
+        // Chunky primary accent pill CTA: stays smoothly rounded in both states,
+        // and grows taller & bolder as the bottom sheet expands to full size!
+        Positioned(
+          left: ExcelSpacing.pageMargin,
+          right: ExcelSpacing.pageMargin,
+          bottom: bottomPad + ExcelSpacing.md,
+          child: IgnorePointer(
+            ignoring: _isDismissing,
+            child: Opacity(
+              opacity: (bgT * (1.0 - pullDownT)).clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(0, sheetOffsetY * 0.65),
+                child: Material(
+              color: widget.accent,
+              borderRadius: ExcelRadius.pill,
+              elevation: 0,
+              child: InkWell(
+                borderRadius: ExcelRadius.pill,
+                onTap: widget.isLoading ? null : widget.onRegister,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    lerpDouble(12.0, 17.0, expandT)!,
+                    10,
+                    lerpDouble(12.0, 17.0, expandT)!,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.isRegistered
+                                  ? 'REGISTERED'
+                                  : 'REGISTER NOW',
+                              style: ExcelTypography.flex(
+                                fontSize: lerpDouble(18.0, 22.0, expandT)!,
+                                wght: 920,
+                                wdth: 112,
+                                rond: 100,
+                                slnt: -4,
+                                letterSpacing: -0.5,
+                                height: 1.05,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${widget.feeLabel == '₹0' ? 'Entry Free' : 'Fee ${widget.feeLabel}'}  •  ${widget.prizeLabel} Pool',
+                              style: ExcelTypography.labelSm(
+                                color: Colors.white.withValues(alpha: 0.88),
+                              ).copyWith(
+                                fontSize: lerpDouble(11.5, 12.5, expandT)!,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: lerpDouble(46.0, 52.0, expandT)!,
+                        height: lerpDouble(46.0, 52.0, expandT)!,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                        ),
+                        child: Center(
+                          child: widget.isLoading
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: widget.accent,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.arrow_forward_rounded,
+                                  color: widget.accent,
+                                  size: lerpDouble(22.0, 24.0, expandT)!,
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+            ),
+          ),
+        ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTabBody(BuildContext context) {
+    final scheme = context.excelColors;
+
+    if (widget.selectedTabIndex == 1 || widget.selectedTabIndex == 2) {
+      final isFormat = widget.selectedTabIndex == 1;
+      final raw = isFormat ? widget.formatText : widget.rulesText;
+      final lines = raw
+          .split('\n')
+          .map((l) => l.trim().replaceFirst(RegExp(r'^[-•*]\s*'), ''))
+          .where((l) => l.isNotEmpty)
+          .toList();
+      final items = lines.isNotEmpty
+          ? lines
+          : isFormat
+              ? [
+                  'Round structure and checkpoints will be announced soon.',
+                  'Arrive 15 minutes before reporting time at ${widget.venueLabel}.',
+                ]
+              : [
+                  'Bring a valid college ID card to the venue.',
+                  'Decisions of the judges and coordinators are final.',
+                ];
+
+      final headingRegex = RegExp(
+        r'^(round|phase|stage|day|part|section|level)\s*\d*\s*[:\-–—]?$|.+:\s*$',
+        caseSensitive: false,
+      );
+      final widgets = <Widget>[];
+      int stepNum = 0;
+
+      for (final line in items) {
+        final isHeading = line.length <= 42 && headingRegex.hasMatch(line);
+        if (isHeading) {
+          stepNum = 0;
+          if (widgets.isNotEmpty) {
+            widgets.add(const SizedBox(height: 8));
+          }
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                line.replaceFirst(RegExp(r'[:\-–—]\s*$'), ''),
+                style: ExcelTypography.flex(
+                  fontSize: 15,
+                  wght: 840,
+                  wdth: 104,
+                  rond: 70,
+                  slnt: -2,
+                  color: widget.accent,
+                ),
+              ),
+            ),
+          );
+        } else {
+          stepNum++;
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: widget.accent.withValues(alpha: 0.14),
+                    ),
+                    child: Center(
+                      child: Text(
+                        '$stepNum',
+                        style: ExcelTypography.labelSm(color: widget.accent)
+                            .copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      line,
+                      style: ExcelTypography.bodyMd(
+                        color: scheme.onSurfaceVariant,
+                      ).copyWith(height: 1.48),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isFormat ? 'Event Format' : 'Rules & Guidelines',
+            style: ExcelTypography.flex(
+              fontSize: 18,
+              wght: 820,
+              wdth: 104,
+              rond: 70,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...widgets,
+        ],
+      );
+    }
+
+    if (widget.selectedTabIndex == 3) {
+      final heads = <dynamic>[
+        if (widget.eventHead1 != null) widget.eventHead1,
+        if (widget.eventHead2 != null) widget.eventHead2,
+      ];
+      const coordAccents = [
+        Color(0xFFC81D5E), // Magenta
+        Color(0xFF006978), // Teal
+        Color(0xFFC8430E), // Coral
+        Color(0xFF5B35B5), // Violet
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Event Coordinators',
+            style: ExcelTypography.flex(
+              fontSize: 18,
+              wght: 820,
+              wdth: 104,
+              rond: 70,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (heads.isEmpty)
+            _CoordinatorRow(
+              name: 'Excel Support Desk',
+              subtitle: 'support@excelmec.org',
+              accent: coordAccents[0],
+              onMail: () => launchUrl(Uri.parse('mailto:support@excelmec.org')),
+            )
+          else
+            ...List.generate(heads.length, (i) {
+              final h = heads[i];
+              final cAccent = coordAccents[i % coordAccents.length];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _CoordinatorRow(
+                  name: '${h.name}',
+                  subtitle: '${h.email}',
+                  accent: cAccent,
+                  onMail: () => launchUrl(Uri.parse('mailto:${h.email}')),
+                ),
+              );
+            }),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${widget.typeLabel} Overview',
+          style: ExcelTypography.flex(
+            fontSize: 17,
+            wght: 800,
+            wdth: 102,
+            rond: 60,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          widget.about.isNotEmpty
+              ? widget.about
+              : 'Join us for this exciting ${widget.typeLabel} experience at MEC Kochi.',
+          style: ExcelTypography.bodyMd(
+            color: scheme.onSurfaceVariant,
+          ).copyWith(height: 1.55),
+        ),
+      ],
+    );
+  }
+}
+
+class _CoordinatorRow extends StatelessWidget {
+  final String name;
+  final String subtitle;
+  final Color accent;
+  final VoidCallback onMail;
+
+  const _CoordinatorRow({
+    required this.name,
+    required this.subtitle,
+    required this.accent,
+    required this.onMail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.09),
+        borderRadius: ExcelRadius.xlAll,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: accent.withValues(alpha: 0.16),
+            ),
+            child: Center(
+              child: Text(
+                name.isNotEmpty ? name[0].toUpperCase() : 'E',
+                style: ExcelTypography.flex(
+                  fontSize: 19,
+                  wght: 860,
+                  wdth: 106,
+                  rond: 100,
+                  color: accent,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: ExcelTypography.flex(
+                    fontSize: 21,
+                    wght: 860,
+                    wdth: 106,
+                    rond: 85,
+                    slnt: -3,
+                    letterSpacing: -0.4,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ExcelTypography.bodySm(
+                    color: scheme.onSurfaceVariant,
+                  ).copyWith(fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          Material(
+            color: accent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onMail,
+              child: const SizedBox(
+                width: 40,
+                height: 40,
+                child: Center(
+                  child: Icon(
+                    Icons.mail_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroStatPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color accent;
+
+  const _HeroStatPill({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final crispAccent = Color.lerp(accent, const Color(0xFF1A1022), 0.36)!;
+
+    return ClipRRect(
+      borderRadius: ExcelRadius.lgAll,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          decoration: BoxDecoration(
+            color: Color.lerp(Colors.white, accent, 0.10)!
+                .withValues(alpha: 0.92),
+            borderRadius: ExcelRadius.lgAll,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.96),
+              width: 0.9,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 12.5,
+                    color: crispAccent,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ExcelTypography.labelSm(
+                        color: crispAccent,
+                      ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ExcelTypography.flex(
+                  fontSize: 13.5,
+                  wght: 820,
+                  wdth: 100,
+                  rond: 40,
+                  color: const Color(0xFF140E1A),
+                  tabularNums: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

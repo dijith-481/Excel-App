@@ -18,17 +18,35 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     LoadEventsEvent event,
     Emitter<DiscoverState> emit,
   ) async {
-    emit(DiscoverLoading());
+    // 1. Stale-while-revalidate: emit cached events immediately (0ms spinner).
+    final cached = await eventRepo.getCachedEvents();
+    final hasCached = cached != null && cached.isNotEmpty;
+    if (hasCached) {
+      _allEvents = cached;
+      emit(DiscoverLoaded(events: _allEvents, filteredEvents: _allEvents));
+    } else if (_allEvents.isEmpty) {
+      emit(DiscoverLoading());
+    }
+
+    // 2. Revalidate silently in the background (skip redundant rapid re-fetches).
+    if (hasCached && !eventRepo.isCacheStale()) {
+      return;
+    }
+
     try {
-      _allEvents = await eventRepo.fetchEvents();
+      final fresh = await eventRepo.fetchEvents();
+      _allEvents = fresh;
       emit(DiscoverLoaded(events: _allEvents, filteredEvents: _allEvents));
     } catch (e) {
-      emit(
-        DiscoverError(
-          message:
-              'Failed to load events. Please check your connection and try again.',
-        ),
-      );
+      // Keep displaying stale cached data if offline; only error if nothing cached.
+      if (!hasCached && _allEvents.isEmpty) {
+        emit(
+          DiscoverError(
+            message:
+                'Failed to load events. Please check your connection and try again.',
+          ),
+        );
+      }
     }
   }
 

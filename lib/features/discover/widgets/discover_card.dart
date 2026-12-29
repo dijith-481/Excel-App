@@ -1,137 +1,624 @@
-import 'package:excelapp2025/core/services/image_cache_service.dart';
-import 'package:excelapp2025/features/discover/data/models/event_model.dart';
-import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
 import 'package:excelapp2025/core/favorites/favorites_event.dart';
 import 'package:excelapp2025/core/favorites/favorites_state.dart';
+import 'package:excelapp2025/core/services/image_cache_service.dart';
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/features/discover/data/models/event_model.dart';
+import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
-class DiscoverCard extends StatelessWidget {
+/// Maps each event type/category to its own Multiverse primary accent color.
+Color eventAccentColor(EventModel event) {
+  final type = event.eventType.toLowerCase();
+  final cat = event.category.toLowerCase();
+  if (type.contains('competition') || cat.contains('cs-tech')) {
+    return const Color(0xFFB50B56); // Magenta
+  }
+  if (cat.contains('workshop') || type.contains('workshop')) {
+    return const Color(0xFF006978); // Teal
+  }
+  if (cat.contains('talk') || type.contains('talk')) {
+    return const Color(0xFF5B35B5); // Violet
+  }
+  if (cat.contains('proshow') || type.contains('proshow')) {
+    return const Color(0xFFC8430E); // Coral
+  }
+  return const Color(0xFFC8430E); // Coral (General / default)
+}
+
+String eventDisplayBadge(EventModel event) {
+  final type = event.eventType.toLowerCase();
+  final cat = event.category.trim();
+  if (type.contains('competition')) return 'Competition';
+  if (cat.isNotEmpty) return cat;
+  if (event.eventType.isNotEmpty) {
+    return event.eventType[0].toUpperCase() + event.eventType.substring(1);
+  }
+  return 'Event';
+}
+
+/// Fast 120fps compact frosted event card with concentric corners (`28 - 12 = 16`):
+/// - Keeps the clean compact card layout (thumbnail, category pill, chunky title,
+///   description, bottom metadata + `Register` pill, top-right **Heart** button).
+/// - Zero per-card `BackdropFilter` so scrolling stays silky-smooth at 120fps while
+///   still letting the shared Multiverse ambient background tint softly through.
+/// - Swipe LEFT  -> reveals the solid accent `→ Register` stub from the mockup.
+/// - Swipe RIGHT -> reveals `♥ Like` with haptic feedback and toggles favorite.
+class DiscoverCard extends StatefulWidget {
   final EventModel event;
-  const DiscoverCard({super.key, required this.event});
+  final VoidCallback? onTapOverride;
+
+  const DiscoverCard({
+    super.key,
+    required this.event,
+    this.onTapOverride,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => EventDetailScreen(eventId: event.id),
-          ),
-        );
-      },
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 16),
-        margin: EdgeInsets.only(bottom: 14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFB23B02).withOpacity(0.2),
-          borderRadius: BorderRadius.circular(16),
+  State<DiscoverCard> createState() => _DiscoverCardState();
+}
+
+class _DiscoverCardState extends State<DiscoverCard>
+    with TickerProviderStateMixin {
+  final GlobalKey _cardKey = GlobalKey();
+  late final AnimationController _snapController;
+  late final AnimationController _heartBloomController;
+  double _dragX = 0.0;
+  double _snapStart = 0.0;
+  bool _triggeredHaptic = false;
+  bool _isBlooming = false;
+  int _bloomToken = 0;
+
+  static const double _maxDrag = 108.0;
+  static const double _triggerThreshold = 76.0; // deliberate swipe distance
+  static const double _outerRadius = 28.0; // concentric with 12px pad + 16px thumb
+
+  @override
+  void initState() {
+    super.initState();
+    _snapController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+    )..addListener(() {
+        if (!_snapController.isAnimating) return;
+        final t =
+            const Cubic(0.16, 1.0, 0.3, 1.0).transform(_snapController.value);
+        setState(() => _dragX = _snapStart * (1.0 - t));
+      });
+    _heartBloomController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+  }
+
+  @override
+  void dispose() {
+    _snapController.dispose();
+    _heartBloomController.dispose();
+    super.dispose();
+  }
+
+  void _openDetail() {
+    if (widget.onTapOverride != null) {
+      widget.onTapOverride!();
+      return;
+    }
+    Rect? originRect;
+    final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      originRect = box.localToGlobal(Offset.zero) & box.size;
+    }
+
+    Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 520),
+        reverseTransitionDuration: const Duration(milliseconds: 380),
+        pageBuilder: (_, animation, __) => EventDetailScreen(
+          eventId: widget.event.id,
+          previewEvent: widget.event,
+          routeAnimation: animation,
+          originRect: originRect,
         ),
-        child: Column(
-          children: [
-            Row(
+        transitionsBuilder: (_, __, ___, child) => child,
+      ),
+    );
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {}
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    // Cancel any active snap/bloom so the card never fights the user's finger
+    if (_snapController.isAnimating ||
+        _heartBloomController.isAnimating ||
+        _isBlooming) {
+      _bloomToken++;
+      _snapController.stop();
+      _heartBloomController.stop();
+      _snapController.reset();
+      _heartBloomController.reset();
+      _isBlooming = false;
+    }
+
+    // Pure 1:1 tracking (Flutter's native kTouchSlop handles axis lock cleanly with zero jitter!)
+    final next = (_dragX + details.delta.dx).clamp(-_maxDrag, _maxDrag);
+
+    if (next.abs() >= _triggerThreshold && !_triggeredHaptic) {
+      _triggeredHaptic = true;
+      HapticFeedback.lightImpact();
+    } else if (next.abs() < _triggerThreshold) {
+      _triggeredHaptic = false;
+    }
+    setState(() => _dragX = next);
+  }
+
+  void _onHorizontalDragCancel() {
+    _triggeredHaptic = false;
+    if (_dragX != 0.0) {
+      _snapStart = _dragX;
+      _snapController.duration = const Duration(milliseconds: 280);
+      _snapController.forward(from: 0.0);
+    }
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    _triggeredHaptic = false;
+    final vx = details.primaryVelocity ?? 0.0;
+
+    // Require deliberate distance OR deliberate horizontal fling velocity in the
+    // SAME direction — never trigger on a tiny accidental slip or opposite flick!
+    final didSwipeRight =
+        _dragX >= _triggerThreshold || (_dragX > 42 && vx > 650);
+    final didSwipeLeft =
+        _dragX <= -_triggerThreshold || (_dragX < -42 && vx < -650);
+
+    if (didSwipeRight && vx >= -200) {
+      HapticFeedback.mediumImpact();
+      final favBloc = context.read<FavoritesBloc>();
+      final wasFav = favBloc.state.isFavorite(widget.event.id);
+      favBloc.add(ToggleFavoriteEvent(widget.event.id));
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(milliseconds: 1400),
+            backgroundColor: const Color(0xFF1F1C26),
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 108),
+            shape: const StadiumBorder(),
+            content: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                CachedImage(
-                  key: ValueKey('${event.id}-${event.icon}'),
-                  imageUrl: event.icon,
-                  width: 60,
-                  height: 60,
-                  fit: BoxFit.cover,
-                  borderRadius: BorderRadius.circular(12),
+                Icon(
+                  wasFav
+                      ? Icons.favorite_border_rounded
+                      : Icons.favorite_rounded,
+                  color: const Color(0xFFFF4D82),
+                  size: 18,
                 ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        event.name,
-                        style: GoogleFonts.mulish(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        event.about,
-                        style: GoogleFonts.mulish(
-                          color: Colors.white70,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        softWrap: true,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    wasFav
+                        ? 'Removed ${widget.event.name} from Likes'
+                        : 'Liked ${widget.event.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ExcelTypography.labelSm(color: Colors.white),
                   ),
                 ),
               ],
             ),
-            SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(width: 6),
-                    Text(
-                      DateFormat("MMM dd").format(event.datetime.toLocal()),
-                      style: GoogleFonts.mulish(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    BlocBuilder<FavoritesBloc, FavoritesState>(
-                      builder: (context, favState) {
-                        final isFavorite = favState.isFavorite(event.id);
-                        return IconButton(
-                          icon: Icon(
-                            isFavorite
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border,
-                            color: const Color(0xFFD56807),
-                          ),
-                          onPressed: () {
-                            context.read<FavoritesBloc>().add(
-                              ToggleFavoriteEvent(event.id),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                    SizedBox(width: 10),
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        color: const Color(0xFFF7B83F).withOpacity(0.4),
-                      ),
-                      child: Text(
-                        'Register',
-                        style: GoogleFonts.mulish(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+          ),
+        );
+
+      // 1. Capture `_snapStart` FIRST so resetting controllers never zeroes `_dragX`!
+      final token = ++_bloomToken;
+      _snapStart = _dragX;
+      _snapController.reset();
+      _heartBloomController.reset();
+      setState(() => _isBlooming = true);
+      _runLikeBloom(token);
+      return;
+    }
+
+    if (didSwipeLeft && vx <= 200) {
+      HapticFeedback.mediumImpact();
+      Future.delayed(const Duration(milliseconds: 110), () {
+        if (mounted) _openDetail();
+      });
+    }
+
+    _snapStart = _dragX;
+    _snapController.duration = const Duration(milliseconds: 340);
+    _snapController.forward(from: 0.0);
+  }
+
+  Future<void> _runLikeBloom(int token) async {
+    try {
+      await _heartBloomController.forward(from: 0.0);
+      if (!mounted || token != _bloomToken) return;
+      _snapController.duration = const Duration(milliseconds: 680);
+      await _snapController.forward(from: 0.0);
+      if (!mounted || token != _bloomToken) return;
+      // Reset controllers FIRST so zero stale frame flashes after completion
+      _heartBloomController.reset();
+      _snapController.reset();
+      setState(() {
+        _isBlooming = false;
+        _dragX = 0.0;
+      });
+    } catch (_) {
+      // Cancelled cleanly by a new drag
+    }
+  }
+
+  Widget _buildThumb(Color accent) {
+    const double size = 66.0;
+    const double innerRadius = 16.0; // concentric: 28 outer - 12 padding = 16
+    final icon = widget.event.icon;
+    final child = icon.startsWith('assets/')
+        ? Image.asset(
+            icon,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            cacheWidth: 180,
+          )
+        : icon.isNotEmpty
+            ? CachedImage(
+                key: ValueKey('${widget.event.id}-$icon'),
+                imageUrl: icon,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                borderRadius: BorderRadius.circular(innerRadius),
+              )
+            : Container(
+                width: size,
+                height: size,
+                color: accent.withValues(alpha: 0.16),
+                child: Icon(Icons.event_rounded, color: accent, size: 28),
+              );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(innerRadius),
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final accent = eventAccentColor(widget.event);
+    final badge = eventDisplayBadge(widget.event);
+    final dateStr = DateFormat('MMM dd').format(widget.event.datetime.toLocal());
+    final venueShort = widget.event.venue.split(',').first.trim();
+    final prizeText =
+        (widget.event.prizeMoney != null && widget.event.prizeMoney! > 0)
+            ? '₹${NumberFormat('#,##,###').format(widget.event.prizeMoney)}'
+            : 'Free';
+
+    final likeReveal = (_dragX / _triggerThreshold).clamp(0.0, 1.0);
+    final regReveal = (-_dragX / _triggerThreshold).clamp(0.0, 1.0);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(_outerRadius),
+        child: Stack(
+          children: [
+            // Swipe-RIGHT reveal: full-bleed rounded background matching Register!
+            // Card's own curved 28px edge glides cleanly over the solid red fill —
+            // zero sharp vertical cut, zero white corner gap, zero flash on close.
+            if (_dragX > 0)
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([
+                    _heartBloomController,
+                    _snapController,
+                  ]),
+                  builder: (context, _) {
+                    // Slow deliberate start -> smooth accelerating zoom across the card!
+                    final rawBloom = const Cubic(0.65, 0.0, 0.85, 0.25)
+                        .transform(_heartBloomController.value);
+                    // One-direction bloom only: expands smoothly and stays full
+                    // while the card glides back over it (no shrink-back).
+                    final bloom = rawBloom;
+                    final heartScale =
+                        (0.85 + likeReveal * 0.40) + bloom * 48.0;
+                    final fadeProgress =
+                        (_snapController.value / 0.72).clamp(0.0, 1.0);
+                    final heartOpacity = _isBlooming
+                        ? (1.0 - Curves.easeOutCubic.transform(fadeProgress))
+                            .clamp(0.0, 1.0)
+                        : 1.0;
+                    // Fade the red backdrop smoothly to 0 right alongside the heart
+                    // so when `_dragX` reaches 0 there is ZERO pink -> white flash!
+                    final bgAlpha = _isBlooming
+                        ? (0.96 * (1.0 - Curves.easeOut.transform(_snapController.value)))
+                            .clamp(0.0, 0.96)
+                        : (0.28 + likeReveal * 0.68);
+                    final labelOpacity =
+                        (1.0 - rawBloom * 2.4).clamp(0.0, 1.0);
+
+                    return Container(
+                      alignment: Alignment.centerLeft,
+                      color: const Color(0xFFE11D48).withValues(alpha: bgAlpha),
+                      child: SizedBox(
+                        width: _dragX.clamp(68.0, 108.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Opacity(
+                              opacity: heartOpacity,
+                              child: Transform.scale(
+                                scale: heartScale,
+                                child: Icon(
+                                  Icons.favorite_rounded,
+                                  color: (likeReveal > 0.45 || _isBlooming)
+                                      ? Colors.white
+                                      : const Color(0xFFE11D48),
+                                  size: 28,
+                                ),
+                              ),
+                            ),
+                            if (labelOpacity > 0.02) ...[
+                              const SizedBox(height: 2),
+                              Opacity(
+                                opacity: labelOpacity,
+                                child: Text(
+                                  'Like',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.visible,
+                                  style: ExcelTypography.labelSm(
+                                    color: likeReveal > 0.45
+                                        ? Colors.white
+                                        : const Color(0xFFE11D48),
+                                  ).copyWith(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              ],
+              ),
+
+            // Swipe-LEFT reveal: Solid accent `→ Register` stub (matching user mockup)
+            if (_dragX < 0)
+              Positioned.fill(
+                child: Container(
+                  padding: const EdgeInsets.only(right: 22),
+                  alignment: Alignment.centerRight,
+                  color: accent.withValues(alpha: 0.85 + regReveal * 0.15),
+                  child: Transform.scale(
+                    scale: 0.76 +
+                        regReveal * 0.28 +
+                        (_dragX <= -_triggerThreshold ? 0.14 : 0.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.arrow_forward_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Register',
+                          style: ExcelTypography.labelSm(
+                            color: Colors.white,
+                          ).copyWith(fontSize: 11.5, fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            // Foreground compact card (zero BackdropFilter = locked 120fps scrolling)
+            Transform.translate(
+              offset: Offset(_dragX, 0),
+              child: RepaintBoundary(
+                child: GestureDetector(
+                  key: _cardKey,
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: _onHorizontalDragStart,
+                  onHorizontalDragUpdate: _onHorizontalDragUpdate,
+                  onHorizontalDragEnd: _onHorizontalDragEnd,
+                  onHorizontalDragCancel: _onHorizontalDragCancel,
+                  onTap: _openDetail,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(_outerRadius),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.92),
+                          Color.lerp(Colors.white, accent, 0.06)!
+                              .withValues(alpha: 0.82),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.14),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF1F1228)
+                              .withValues(alpha: 0.07),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                          spreadRadius: -4,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildThumb(accent),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      borderRadius: ExcelRadius.pill,
+                                    ),
+                                    child: Text(
+                                      badge,
+                                      style: ExcelTypography.labelSm(
+                                        color: accent,
+                                      ).copyWith(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    widget.event.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ExcelTypography.flex(
+                                      fontSize: 19,
+                                      wght: 900,
+                                      wdth: 112,
+                                      rond: 100,
+                                      slnt: -6,
+                                      letterSpacing: -0.6,
+                                      color: scheme.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    widget.event.about,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ExcelTypography.bodySm(
+                                      color: scheme.onSurfaceVariant,
+                                    ).copyWith(fontSize: 12.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            // Heart / Like button (replaces bookmark)
+                            BlocBuilder<FavoritesBloc, FavoritesState>(
+                              builder: (context, favState) {
+                                final isFav =
+                                    favState.isFavorite(widget.event.id);
+                                return Material(
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () =>
+                                        context.read<FavoritesBloc>().add(
+                                              ToggleFavoriteEvent(
+                                                widget.event.id,
+                                              ),
+                                            ),
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: Center(
+                                        child: Icon(
+                                          isFav
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          size: 18,
+                                          color: isFav
+                                              ? const Color(0xFFE11D48)
+                                              : accent,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: RichText(
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                text: TextSpan(
+                                  style: ExcelTypography.labelSm(
+                                    color: scheme.onSurfaceVariant,
+                                    tabularNums: true,
+                                  ).copyWith(fontSize: 12),
+                                  children: [
+                                    TextSpan(
+                                      text: '$dateStr  ·  $venueShort  ·  ',
+                                    ),
+                                    TextSpan(
+                                      text: prizeText,
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: ExcelRadius.pill,
+                              ),
+                              child: Text(
+                                'Register',
+                                style: ExcelTypography.labelSm(
+                                  color: Colors.white,
+                                ).copyWith(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

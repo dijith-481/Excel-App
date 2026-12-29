@@ -29,7 +29,7 @@ class ExcelAmbientBackground extends StatelessWidget {
 
         // Already-softly-blurred Multiverse plasma background
         Opacity(
-          opacity: isDark ? 0.36 : 0.44,
+          opacity: isDark ? 0.44 : 0.58,
           child: Image.asset(
             isDark
                 ? 'assets/images/multiverse_bg_dark.jpg'
@@ -45,20 +45,20 @@ class ExcelAmbientBackground extends StatelessWidget {
           ),
         ),
 
-        // Faint centered Excel 2026 emblem watermark
+        // Whisper-subtle centered Excel 2026 emblem watermark
         if (showWatermark)
           IgnorePointer(
             child: Center(
               child: Opacity(
-                opacity: surfaces.watermarkOpacity,
+                opacity: surfaces.watermarkOpacity * 0.42,
                 child: const _WatermarkMark(size: 320),
               ),
             ),
           ),
 
-        // Clean translucent surface veil (zero BackdropFilter stall)
+        // Lighter translucent surface veil so frosted cards pop clearly against rich blooms
         Container(
-          color: scheme.surface.withValues(alpha: isDark ? 0.50 : 0.56),
+          color: scheme.surface.withValues(alpha: isDark ? 0.36 : 0.32),
         ),
 
         child,
@@ -89,21 +89,27 @@ class _AmbientOrbsPainter extends CustomPainter {
 
     blob(
       Offset(size.width * 0.14, size.height * 0.12),
-      230,
+      250,
       ExcelColors.brandMagenta,
-      isDark ? 0.28 : 0.20,
+      isDark ? 0.34 : 0.28,
     );
     blob(
       Offset(size.width * 0.88, size.height * 0.26),
-      215,
+      235,
       const Color(0xFFFC5929),
-      isDark ? 0.24 : 0.17,
+      isDark ? 0.30 : 0.24,
     );
     blob(
-      Offset(size.width * 0.22, size.height * 0.86),
-      210,
+      Offset(size.width * 0.78, size.height * 0.60),
+      215,
+      const Color(0xFF7C3AED),
+      isDark ? 0.24 : 0.18,
+    );
+    blob(
+      Offset(size.width * 0.20, size.height * 0.86),
+      235,
       ExcelColors.brandTeal,
-      isDark ? 0.22 : 0.15,
+      isDark ? 0.28 : 0.23,
     );
   }
 

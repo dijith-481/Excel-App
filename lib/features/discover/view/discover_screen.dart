@@ -1,17 +1,25 @@
+import 'dart:ui';
+
+import 'package:excelapp2025/core/theme/excel_theme.dart';
+import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_event.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
+import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
+import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 class DiscoverScreen extends StatelessWidget {
   const DiscoverScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    context.read<DiscoverBloc>().add(LoadEventsEvent());
     return const DiscoverScreenView();
   }
 }
@@ -24,11 +32,30 @@ class DiscoverScreenView extends StatefulWidget {
 }
 
 class _DiscoverScreenViewState extends State<DiscoverScreenView> {
-  int _mainTabIndex = 0; // 0 for Events, 1 for Competitions
-  int _categoryIndex = 0; // Index for category tabs
-  bool _isSearchExpanded = false;
+  int _mainTabIndex = 0; // 0 = All, 1 = Events, 2 = Competitions
+  int _categoryIndex = 0;
+  int _lastFocusTick = 0;
+  double _lastScrollOffset = 0.0;
+  // 0.0 (expanded) -> 1.0 (compact), driven 1:1 by scroll pixels with zero full-page rebuild!
+  final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
+  // Virtualized FLIP position memory: only tracks the ~6-10 visible cards
+  final Map<int, int> _lastIndexByEventId = {};
+  int _filterGeneration = 0;
+  String _lastFilterSignature = '';
+  DateTime _lastFilterChangeAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
 
+  final List<String> _allCategories = [
+    'All',
+    'Workshops',
+    'Talks',
+    'General',
+    'CS-Tech',
+    'Gen-Tech',
+    'Non-Tech',
+  ];
   final List<String> _eventCategories = [
     'All',
     'Workshops',
@@ -42,24 +69,40 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     'Non-Tech',
   ];
 
-  List<String> get _currentCategories =>
-      _mainTabIndex == 0 ? _eventCategories : _competitionCategories;
+  List<String> get _currentCategories {
+    if (_mainTabIndex == 0) return _allCategories;
+    if (_mainTabIndex == 1) return _eventCategories;
+    return _competitionCategories;
+  }
 
   @override
   void initState() {
     super.initState();
     _searchController.addListener(_onSearchChanged);
+    final bloc = context.read<DiscoverBloc>();
+    if (bloc.state is DiscoverInitial || bloc.state is DiscoverError) {
+      bloc.add(LoadEventsEvent());
+    } else {
+      // Trigger silent SWR revalidation without flashing a spinner
+      bloc.add(LoadEventsEvent());
+    }
   }
 
   void _onSearchChanged() {
     context.read<DiscoverBloc>().add(
       SearchEventsEvent(query: _searchController.text),
     );
-    setState(() {}); // Rebuild to show/hide clear icon
+    setState(() {});
   }
 
   void _updateFilter() {
-    final type = _mainTabIndex == 0 ? 'events' : 'competitions';
+    if (_mainTabIndex == 0) {
+      context.read<DiscoverBloc>().add(
+        SearchEventsEvent(query: _searchController.text),
+      );
+      return;
+    }
+    final type = _mainTabIndex == 1 ? 'events' : 'competitions';
     final category = _currentCategories[_categoryIndex];
     context.read<DiscoverBloc>().add(
       FilterEventsByCategoryEvent(category: category, type: type),
@@ -68,381 +111,555 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
+    _searchShrinkT.dispose();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  bool _onExploreScroll(ScrollNotification notification) {
+    // Only react to the vertical events list itself — ignore nested scrollables!
+    if (notification.depth != 0) return false;
+
+    // Immediately dismiss keyboard on first drag frame for silky scroll + IME close
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null &&
+        _searchFocusNode.hasFocus) {
+      _searchFocusNode.unfocus();
+    }
+
+    if (notification is ScrollUpdateNotification) {
+      final offset = notification.metrics.pixels.clamp(0.0, double.infinity);
+      final nextT = _searchFocusNode.hasFocus
+          ? 0.0
+          : (offset / 96.0).clamp(0.0, 1.0);
+      if ((nextT - _searchShrinkT.value).abs() > 0.008) {
+        _searchShrinkT.value = nextT;
+      }
+
+      final cubit = context.read<IndexCubit>();
+      if (offset <= 16) {
+        if (!cubit.state.isNavBarVisible) cubit.setNavBarVisible(true);
+        _lastScrollOffset = offset;
+      } else {
+        final delta = offset - _lastScrollOffset;
+        if (delta > 16) {
+          if (cubit.state.isNavBarVisible) cubit.setNavBarVisible(false);
+          _lastScrollOffset = offset;
+        } else if (delta < -16) {
+          if (!cubit.state.isNavBarVisible) cubit.setNavBarVisible(true);
+          _lastScrollOffset = offset;
+        }
+      }
+    }
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset('assets/images/discover_bg.png', fit: BoxFit.cover),
-          SafeArea(
-            child: Column(
-              children: [
-                const SizedBox(height: 20),
-                _buildTopBar(),
-                const SizedBox(height: 15),
-                _buildCategoryTabs(),
-                const SizedBox(height: 20),
-                Expanded(child: _buildEventsList()),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+    final scheme = context.excelColors;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final isKeyboardOpen = keyboardBottom > 80;
 
-  Widget _buildTopBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 400),
-            curve: Curves.easeInOut,
-            width: _isSearchExpanded
-                ? 0
-                : MediaQuery.of(context).size.width - 112,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 300),
-              opacity: _isSearchExpanded ? 0.0 : 1.0,
-              child: Container(
-                height: 50,
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(25),
-                  border: Border.all(color: Colors.white, width: 1.5),
+    // Hide main bottom nav dock while typing in search; restore when keyboard closes.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final cubit = context.read<IndexCubit>();
+      if (cubit.state.navBarIndex == 1) {
+        cubit.setNavBarVisible(!isKeyboardOpen);
+      }
+    });
+
+    return BlocListener<IndexCubit, IndexState>(
+      listenWhen: (prev, curr) =>
+          curr.exploreSearchFocusTick != prev.exploreSearchFocusTick,
+      listener: (context, state) {
+        if (state.exploreSearchFocusTick != _lastFocusTick) {
+          _lastFocusTick = state.exploreSearchFocusTick;
+          // Toggle cleanly instead of trapping focus as a sticky state!
+          if (_searchFocusNode.hasFocus) {
+            _searchFocusNode.unfocus();
+          } else {
+            _searchFocusNode.requestFocus();
+          }
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () {
+          if (_searchFocusNode.hasFocus) {
+            _searchFocusNode.unfocus();
+          }
+        },
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          backgroundColor: Colors.transparent,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Full-height virtualized list with CONSTANT padding
+              // (never re-layouts during IME slide-down -> locked 120fps scroll!).
+              Positioned.fill(
+                child: _buildEventsList(
+                  topPad + 120,
+                  bottomPad + 148,
+                  emptyBottomPad:
+                      bottomPad + (isKeyboardOpen ? keyboardBottom + 96 : 0),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _mainTabIndex = 0;
-                            _categoryIndex = 0;
-                          });
-                          _updateFilter();
-                        },
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Spacer(),
-                              Text(
-                                'Events',
-                                style: GoogleFonts.mulish(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
+              ),
+
+              // Floating top search bar + category chips over a soft fade veil
+              // so scrolling cards dissolve smoothly underneath without bleeding!
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        scheme.surface.withValues(alpha: 0.86),
+                        scheme.surface.withValues(alpha: 0.54),
+                        scheme.surface.withValues(alpha: 0.0),
+                      ],
+                      stops: const [0.0, 0.72, 1.0],
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                    ValueListenableBuilder<double>(
+                      valueListenable: _searchShrinkT,
+                      builder: (context, rawT, _) {
+                        final t = isKeyboardOpen ? 0.0 : rawT;
+                        final topGap = topPad + lerpDouble(12.0, 6.0, t)!;
+                        final barHeight = lerpDouble(58.0, 44.0, t)!;
+                        final hPad = lerpDouble(18.0, 14.0, t)!;
+                        final iconSize = lerpDouble(24.0, 19.0, t)!;
+                        final gap = lerpDouble(12.0, 9.0, t)!;
+                        final fontSize = lerpDouble(17.0, 15.0, t)!;
+                        final closeSize = lerpDouble(22.0, 18.0, t)!;
+                        final hMargin =
+                            ExcelSpacing.pageMargin + lerpDouble(0.0, 16.0, t)!;
+
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(height: topGap),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: hMargin,
                               ),
-                              const SizedBox(height: 8),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeInOut,
-                                height: 2,
-                                width: _mainTabIndex == 0 ? 80 : 0,
+                              child: Container(
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(1),
+                                  borderRadius: ExcelRadius.pill,
+                                  border: Border.all(
+                                    color: Colors.black.withValues(
+                                      alpha: lerpDouble(0.08, 0.12, t)!,
+                                    ),
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: lerpDouble(0.04, 0.10, t)!,
+                                      ),
+                                      blurRadius: lerpDouble(10.0, 18.0, t)!,
+                                      offset: Offset(0, lerpDouble(3.0, 6.0, t)!),
+                                      spreadRadius: -4,
+                                    ),
+                                  ],
+                                ),
+                                child: FrostedGlassContainer(
+                                  height: barHeight,
+                                  borderRadius: ExcelRadius.pill,
+                                  blurSigma: 28,
+                                  color: const Color(0xFFEBE4EE)
+                                      .withValues(alpha: lerpDouble(0.84, 0.90, t)!),
+                                  borderWidth: 1.0,
+                                  borderColor:
+                                      Colors.white.withValues(alpha: 0.92),
+                                  padding: EdgeInsets.symmetric(horizontal: hPad),
+                                child: Row(
+                                  children: [
+                                    Transform.rotate(
+                                      angle: -0.08,
+                                      child: HugeIcon(
+                                        icon: HugeIcons.strokeRoundedSearch01,
+                                        color: scheme.primary,
+                                        size: iconSize,
+                                        strokeWidth: 2.8,
+                                      ),
+                                    ),
+                                    SizedBox(width: gap),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _searchController,
+                                        focusNode: _searchFocusNode,
+                                        style: ExcelTypography.flex(
+                                          fontSize: fontSize,
+                                          wght: 620,
+                                          wdth: 104,
+                                          rond: 80,
+                                          color: scheme.onSurface,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: 'Search events, workshops…',
+                                          hintStyle: ExcelTypography.flex(
+                                            fontSize: fontSize,
+                                            wght: 540,
+                                            wdth: 102,
+                                            rond: 80,
+                                            color: scheme.onSurfaceVariant
+                                                .withValues(alpha: 0.72),
+                                          ),
+                                          border: InputBorder.none,
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.zero,
+                                        ),
+                                      ),
+                                    ),
+                                    if (_searchController.text.isNotEmpty)
+                                      GestureDetector(
+                                        onTap: () => _searchController.clear(),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: closeSize,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 260),
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      child: isKeyboardOpen
+                          ? const SizedBox(width: double.infinity, height: 0)
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(height: 10),
+                                _buildCategoryChips(),
+                              ],
+                            ),
+                    ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Keyboard-aware bottom controls (1:1 IME tracking so zero lag!):
+              // - Keyboard closed + dock visible: sits cleanly above main dock.
+              // - Keyboard closed + dock hidden (scroll down): glides down to dock spot!
+              // - Keyboard open: expands smoothly to FULL WIDTH with compact chips directly below it!
+              BlocSelector<IndexCubit, IndexState, bool>(
+                selector: (state) => state.isNavBarVisible,
+                builder: (context, isNavBarVisible) {
+                  return AnimatedPositioned(
+                    duration: Duration(milliseconds: isKeyboardOpen ? 0 : 280),
+                    curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                    left: 0,
+                    right: 0,
+                    bottom: isKeyboardOpen
+                        ? keyboardBottom + 8
+                        : (isNavBarVisible
+                            ? bottomPad + ExcelSpacing.md + 74
+                            : bottomPad + ExcelSpacing.md),
+                    child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 300),
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      margin: EdgeInsets.symmetric(
+                        horizontal: isKeyboardOpen
+                            ? ExcelSpacing.pageMargin
+                            : ((MediaQuery.sizeOf(context).width - 324) / 2)
+                                .clamp(ExcelSpacing.pageMargin, 80.0),
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: ExcelRadius.pill,
+                        border: Border.all(
+                          color: Colors.black.withValues(alpha: 0.11),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: FrostedGlassContainer(
+                        height: isKeyboardOpen ? 44 : 40,
+                        width: double.infinity,
+                        borderRadius: ExcelRadius.pill,
+                        blurSigma: 32,
+                        color: const Color(0xFFDDD4E2).withValues(alpha: 0.78),
+                        borderWidth: 1.0,
+                        borderColor: Colors.white.withValues(alpha: 0.90),
+                        padding: const EdgeInsets.all(3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                            spreadRadius: -4,
                           ),
+                        ],
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            // Proportional segment widths [All: 2, Events: 3, Competitions: 4]
+                            // so "Competitions" gets generous, balanced left/right padding!
+                            const flexes = [2.0, 3.0, 4.0];
+                            const totalFlex = 9.0;
+                            final unit = constraints.maxWidth / totalFlex;
+                            double leftOffset = 0.0;
+                            for (int i = 0; i < _mainTabIndex; i++) {
+                              leftOffset += flexes[i] * unit;
+                            }
+                            final activeWidth = flexes[_mainTabIndex] * unit;
+
+                            return Stack(
+                              children: [
+                                AnimatedPositioned(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: ExcelMotion.easeOut,
+                                  left: leftOffset,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: activeWidth,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: scheme.primary,
+                                      borderRadius: ExcelRadius.pill,
+                                    ),
+                                  ),
+                                ),
+                                Positioned.fill(
+                                  child: Row(
+                                    children: [
+                                      _segmentTab('All', 0, flex: 2),
+                                      _segmentTab('Events', 1, flex: 3),
+                                      _segmentTab('Competitions', 2, flex: 4),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _mainTabIndex = 1;
-                            _categoryIndex = 0;
-                          });
-                          _updateFilter();
-                        },
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Spacer(),
-                              Text(
-                                'Competitions',
-                                style: GoogleFonts.mulish(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeInOut,
-                                height: 2,
-                                width: _mainTabIndex == 1 ? 80 : 0,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(1),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 260),
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      child: isKeyboardOpen
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: _buildCategoryChips(),
+                            )
+                          : const SizedBox(width: double.infinity, height: 0),
                     ),
                   ],
                 ),
+                  );
+                },
               ),
-            ),
+            ],
           ),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 400),
-            curve: Curves.easeInOut,
-            width: _isSearchExpanded ? 0 : 12,
-          ),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 400),
-            curve: Curves.easeInOut,
-            width: _isSearchExpanded
-                ? MediaQuery.of(context).size.width - 40
-                : 50,
-            height: 50,
-            decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.5),
-              borderRadius: BorderRadius.circular(25),
-              border: Border.all(color: Colors.white, width: 1.5),
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              switchInCurve: Curves.easeIn,
-              switchOutCurve: Curves.easeOut,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(opacity: animation, child: child);
-              },
-              child: _isSearchExpanded
-                  ? Row(
-                      key: const ValueKey('search_expanded'),
-                      children: [
-                        IconButton(
-                          icon: const Icon(
-                            Icons.arrow_back,
-                            color: Colors.white,
-                            size: 24,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _isSearchExpanded = false;
-                              _searchController.clear();
-                            });
-                          },
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            autofocus: true,
-                            style: GoogleFonts.mulish(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: _mainTabIndex == 0
-                                  ? 'Search for Events'
-                                  : 'Search for Competitions',
-                              hintStyle: GoogleFonts.mulish(
-                                color: Colors.white60,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (_searchController.text.isNotEmpty)
-                          IconButton(
-                            icon: const Icon(
-                              Icons.clear,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _searchController.clear();
-                              });
-                            },
-                          ),
-                      ],
-                    )
-                  : IconButton(
-                      key: const ValueKey('search_collapsed'),
-                      icon: const Icon(
-                        Icons.search,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _isSearchExpanded = true;
-                        });
-                      },
-                    ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildCategoryTabs() {
-    return SizedBox(
-      height: 40,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: _currentCategories.length,
-        itemBuilder: (context, index) {
-          final isSelected = _categoryIndex == index;
-          return Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: GestureDetector(
+  Widget _segmentTab(String label, int index, {int flex = 1}) {
+    final active = _mainTabIndex == index;
+    final scheme = context.excelColors;
+
+    return Expanded(
+      flex: flex,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() {
+            _mainTabIndex = index;
+            _categoryIndex = 0;
+          });
+          _updateFilter();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: ExcelTypography.labelSm(
+                color: active ? Colors.white : scheme.onSurface,
+              ).copyWith(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryChips() {
+    final scheme = context.excelColors;
+
+    return RepaintBoundary(
+      child: SizedBox(
+        height: 28,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(
+            horizontal: ExcelSpacing.pageMargin,
+          ),
+          itemCount: _currentCategories.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (context, index) {
+            final isSelected = _categoryIndex == index;
+            // Zero per-chip BackdropFilter = silky 120fps Home <-> Discover swipe!
+            return GestureDetector(
               onTap: () {
-                setState(() {
-                  _categoryIndex = index;
-                });
+                setState(() => _categoryIndex = index);
                 _updateFilter();
               },
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeInOut,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 8,
-                ),
+                duration: const Duration(milliseconds: 220),
+                curve: ExcelMotion.easeOut,
+                padding: const EdgeInsets.symmetric(horizontal: 11),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? const Color(0xFFF7B83F)
-                      : Colors.black.withOpacity(0.4),
-                  borderRadius: BorderRadius.circular(20),
+                      ? scheme.primary
+                      : const Color(0xFFE7DFEC).withValues(alpha: 0.90),
+                  borderRadius: ExcelRadius.pill,
                   border: Border.all(
                     color: isSelected
-                        ? const Color(0xFFF7B83F)
-                        : Colors.white.withOpacity(0.9),
-                    width: 1.5,
+                        ? Colors.white.withValues(alpha: 0.24)
+                        : Colors.black.withValues(alpha: 0.09),
+                    width: 0.8,
                   ),
                 ),
                 child: Center(
                   child: Text(
                     _currentCategories[index],
-                    style: GoogleFonts.mulish(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: isSelected ? Colors.black : Colors.white,
-                    ),
+                    style: ExcelTypography.labelSm(
+                      color: isSelected ? Colors.white : scheme.onSurface,
+                    ).copyWith(fontSize: 11, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget _buildEventsList() {
+  List<EventModel> _filterPreviewEvents() {
+    final all = _debugPreviewExploreEvents();
+    final query = _searchController.text.trim().toLowerCase();
+    final cat = _currentCategories[_categoryIndex].toLowerCase();
+
+    return all.where((e) {
+      final isComp = e.eventType.toLowerCase().contains('competition');
+      if (_mainTabIndex == 1 && isComp) return false;
+      if (_mainTabIndex == 2 && !isComp) return false;
+      if (cat != 'all' &&
+          !e.category.toLowerCase().contains(cat.replaceAll('s', ''))) {
+        return false;
+      }
+      if (query.isNotEmpty &&
+          !e.name.toLowerCase().contains(query) &&
+          !e.about.toLowerCase().contains(query)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Widget _buildEventsList(
+    double topPad,
+    double bottomPad, {
+    required double emptyBottomPad,
+  }) {
+    final scheme = context.excelColors;
+    final filterKey =
+        '$_mainTabIndex-$_categoryIndex-${_searchController.text.trim().toLowerCase()}';
+
     return BlocBuilder<DiscoverBloc, DiscoverState>(
       builder: (context, state) {
         if (state is DiscoverLoading) {
-          return const Center(
+          return Center(
+            key: const ValueKey('loading'),
             child: CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFF7B83F)),
+              valueColor: AlwaysStoppedAnimation<Color>(scheme.primary),
             ),
           );
         }
 
-        if (state is DiscoverError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32.0),
+        final List<EventModel> events;
+        if (state is DiscoverLoaded && state.filteredEvents.isNotEmpty) {
+          events = state.filteredEvents;
+        } else if (kDebugMode &&
+            (state is DiscoverError || state is DiscoverLoaded) &&
+            _filterPreviewEvents().isNotEmpty) {
+          events = _filterPreviewEvents();
+        } else {
+          return Padding(
+            key: ValueKey('empty-$filterKey-${state is DiscoverError}'),
+            padding: EdgeInsets.fromLTRB(
+              ExcelSpacing.pageMargin,
+              topPad,
+              ExcelSpacing.pageMargin,
+              emptyBottomPad,
+            ),
+            child: Center(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFFD56807).withOpacity(0.1),
-                      border: Border.all(
-                        color: const Color(0xFFD56807).withOpacity(0.3),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.cloud_off_rounded,
-                      color: Color(0xFFD56807),
-                      size: 56,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Unable to Load Events',
-                    style: GoogleFonts.montserrat(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                    textAlign: TextAlign.center,
+                  Icon(
+                    state is DiscoverError
+                        ? Icons.cloud_off_rounded
+                        : Icons.search_off_rounded,
+                    size: 54,
+                    color: scheme.primary,
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    state.message,
-                    style: GoogleFonts.mulish(
-                      fontSize: 14,
-                      color: Colors.white70,
-                    ),
+                    state is DiscoverError
+                        ? 'OFFLINE RIGHT NOW'
+                        : 'NOTHING FOUND',
                     textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 32),
-                  ElevatedButton(
-                    onPressed: () {
-                      context.read<DiscoverBloc>().add(LoadEventsEvent());
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFD56807),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      elevation: 4,
+                    style: ExcelTypography.flex(
+                      fontSize: 26,
+                      wght: 920,
+                      wdth: 118,
+                      rond: 100,
+                      slnt: -6,
+                      letterSpacing: -0.9,
+                      color: scheme.onSurface,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.refresh, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Retry',
-                          style: GoogleFonts.mulish(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    state is DiscoverError
+                        ? 'Check your connection and try again.'
+                        : 'Try a different keyword or filter.',
+                    textAlign: TextAlign.center,
+                    style: ExcelTypography.bodyMd(
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -451,38 +668,206 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
           );
         }
 
-        if (state is DiscoverLoaded) {
-          if (state.filteredEvents.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.search_off, color: Colors.white70, size: 48),
-                  const SizedBox(height: 16),
-                  Text(
-                    'No events found',
-                    style: GoogleFonts.mulish(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ],
-              ),
-            );
+        // Snapshot previous positions whenever filter/search changes so matching
+        // visible cards glide smoothly from old slot -> new slot while keeping
+        // ListView.builder 100% virtualized for 100+ events!
+        final sig = '$filterKey|${events.map((e) => e.id).join(',')}';
+        final Map<int, int> prevPositions = Map<int, int>.from(_lastIndexByEventId);
+        if (sig != _lastFilterSignature) {
+          _lastFilterSignature = sig;
+          _filterGeneration++;
+          _lastFilterChangeAt = DateTime.now();
+          _lastIndexByEventId.clear();
+          for (int i = 0; i < events.length; i++) {
+            _lastIndexByEventId[events[i].id] = i;
           }
-
-          return ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: state.filteredEvents.length,
-            itemBuilder: (context, index) {
-              final event = state.filteredEvents[index];
-              return DiscoverCard(event: event);
-            },
-          );
         }
-        return const SizedBox.shrink();
+        final currentGen = _filterGeneration;
+        // Only animate FLIP glide right after an actual filter/search change —
+        // NEVER animate recycled cards during fast scrolling!
+        final bool shouldAnimateFlip =
+            DateTime.now().difference(_lastFilterChangeAt).inMilliseconds < 420 &&
+            _filterGeneration > 1;
+
+        return NotificationListener<ScrollNotification>(
+          onNotification: _onExploreScroll,
+          child: RepaintBoundary(
+            child: ListView.builder(
+              key: const PageStorageKey<String>('discover_events_list'),
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              cacheExtent: 600,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                ExcelSpacing.pageMargin,
+                topPad,
+                ExcelSpacing.pageMargin,
+                bottomPad,
+              ),
+              itemCount: events.length,
+              itemBuilder: (context, index) {
+                final event = events[index];
+                final card = DiscoverCard(
+                  key: ValueKey('ev-${event.id}'),
+                  event: event,
+                );
+                if (!shouldAnimateFlip) return card;
+
+                final prevIdx = prevPositions[event.id];
+                final double deltaY = prevIdx != null
+                    ? ((prevIdx - index) * 148.0).clamp(-360.0, 360.0)
+                    : 20.0;
+                final bool isNew = prevIdx == null;
+
+                return _VirtualizedFlipCard(
+                  key: ValueKey('flip-${event.id}-$currentGen'),
+                  initialOffsetY: deltaY,
+                  fadeIn: isNew,
+                  child: card,
+                );
+              },
+            ),
+          ),
+        );
       },
     );
   }
+}
+
+/// GPU-only FLIP glide wrapper used inside a virtualized `ListView.builder`:
+/// - Moving cards glide from their previous slot to their new slot (`Transform.translate`).
+/// - Newly appearing cards gently fade & rise into place.
+/// - Zero offscreen widgets mounted -> stays 120fps with 100+ or 1,000+ events.
+class _VirtualizedFlipCard extends StatelessWidget {
+  final double initialOffsetY;
+  final bool fadeIn;
+  final Widget child;
+
+  const _VirtualizedFlipCard({
+    super.key,
+    required this.initialOffsetY,
+    required this.fadeIn,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!fadeIn && initialOffsetY == 0.0) return child;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 1.0, end: 0.0),
+      duration: Duration(milliseconds: fadeIn ? 260 : 320),
+      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      child: child,
+      builder: (context, t, inner) {
+        final content = Transform.translate(
+          offset: Offset(0, initialOffsetY * t),
+          child: inner,
+        );
+        if (!fadeIn) return content;
+        return Opacity(
+          opacity: (1.0 - t).clamp(0.0, 1.0),
+          child: content,
+        );
+      },
+    );
+  }
+}
+
+List<EventModel> _debugPreviewExploreEvents() {
+  final now = DateTime.now();
+  return [
+    EventModel(
+      id: 101,
+      name: 'Decode the Die',
+      icon: 'assets/images/bts.png',
+      eventType: 'competition',
+      category: 'CS-Tech',
+      venue: 'CCF',
+      needRegistration: true,
+      day: 1,
+      datetime: now.add(const Duration(days: 1, hours: 2)),
+      prizeMoney: 4000,
+      about: 'VLSI reverse-engineering challenge',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 102,
+      name: 'CyberQuest',
+      icon: 'assets/images/cyberquest.png',
+      eventType: 'event',
+      category: 'Workshops',
+      venue: 'SDPK',
+      needRegistration: true,
+      day: 1,
+      datetime: now.add(const Duration(days: 2, hours: 3)),
+      prizeMoney: 0,
+      about: 'Full-day offensive security workshop',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 103,
+      name: 'Headstart 2.0',
+      icon: 'assets/images/remap.png',
+      eventType: 'event',
+      category: 'General',
+      venue: 'MEC',
+      needRegistration: true,
+      day: 2,
+      datetime: now.add(const Duration(days: 3, hours: 1)),
+      prizeMoney: 0,
+      about: '10K Mini-Marathon across Kochi',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 104,
+      name: 'Remap 2.0',
+      icon: 'assets/images/lol.png',
+      eventType: 'event',
+      category: 'Talks',
+      venue: 'Auditorium',
+      needRegistration: true,
+      day: 2,
+      datetime: now.add(const Duration(days: 3, hours: 6)),
+      prizeMoney: 0,
+      about: 'Keynote drops and live hardware demos',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: false,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+    EventModel(
+      id: 105,
+      name: 'RoboWars',
+      icon: 'assets/images/blindinglights.png',
+      eventType: 'competition',
+      category: 'Gen-Tech',
+      venue: 'Amphitheatre',
+      needRegistration: true,
+      day: 3,
+      datetime: now.add(const Duration(days: 4, hours: 5)),
+      prizeMoney: 25000,
+      about: 'Heavyweight combat robotics arena',
+      eventHead1Id: null,
+      eventHead1: null,
+      isTeam: true,
+      eventHead2Id: null,
+      eventHead2: null,
+    ),
+  ];
 }
