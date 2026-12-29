@@ -28,6 +28,7 @@ Future<void> showTeamRegistrationSheet(
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.24),
     builder: (sheetCtx) => PredictiveBackWrapper(
+      style: PredictiveBackStyle.sheet,
       onBack: () => Navigator.of(sheetCtx).pop(),
       child: _TeamRegistrationSheet(
         eventId: eventId,

@@ -30,6 +30,7 @@ void showEventQrDialog(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.45),
     builder: (dialogCtx) => PredictiveBackWrapper(
+      style: PredictiveBackStyle.dialog,
       onBack: () => Navigator.of(dialogCtx).pop(),
       child: Dialog(
         backgroundColor: Colors.transparent,
@@ -184,29 +185,31 @@ class _EventQrCardState extends State<_EventQrCard> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: 0.06),
-                  borderRadius: ExcelRadius.pill,
-                ),
-                child: Text(
-                  'ID #${widget.eventId}'
-                  '${widget.teamCode != null ? '  ·  TEAM ${widget.teamCode}' : ''}',
-                  style: ExcelTypography.labelSm(
-                    color: scheme.onSurface,
-                  ).copyWith(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
+              if (widget.teamCode != null &&
+                  widget.teamCode!.trim().isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.06),
+                    borderRadius: ExcelRadius.pill,
+                  ),
+                  child: Text(
+                    'TEAM ${widget.teamCode!.trim()}',
+                    style: ExcelTypography.labelSm(
+                      color: scheme.onSurface,
+                    ).copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 14),
               Material(
                 color: _copied ? ExcelColors.success : widget.accent,

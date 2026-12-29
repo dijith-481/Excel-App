@@ -162,15 +162,15 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
       }
 
       final cubit = context.read<IndexCubit>();
-      if (offset <= 16) {
+      if (offset <= 24) {
         if (!cubit.state.isNavBarVisible) cubit.setNavBarVisible(true);
         _lastScrollOffset = offset;
       } else {
         final delta = offset - _lastScrollOffset;
-        if (delta > 16) {
+        if (delta > 84) {
           if (cubit.state.isNavBarVisible) cubit.setNavBarVisible(false);
           _lastScrollOffset = offset;
-        } else if (delta < -16) {
+        } else if (delta < -64) {
           if (!cubit.state.isNavBarVisible) cubit.setNavBarVisible(true);
           _lastScrollOffset = offset;
         }
@@ -261,14 +261,18 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   ) {
     final query = _searchController.text.trim().toLowerCase();
     final filter = _filters[_filterIndex];
-    final favState = context.watch<FavoritesBloc>().state;
-    final profileState = context.watch<ProfileBloc>().state;
+    final favState =
+        filter == 'Liked' ? context.watch<FavoritesBloc>().state : null;
+    final profileState =
+        filter == 'Registered' ? context.watch<ProfileBloc>().state : null;
     final registeredIds = profileState is ProfileLoaded
         ? profileState.profileModel.registeredEvents.map((e) => e.id).toSet()
         : const <int>{};
 
     final preFiltered = source.where((e) {
-      if (filter == 'Liked' && !favState.isFavorite(e.id)) return false;
+      if (filter == 'Liked' && !(favState?.isFavorite(e.id) ?? false)) {
+        return false;
+      }
       if (filter == 'Registered' && !registeredIds.contains(e.id)) return false;
       final hour = e.datetime.toLocal().hour;
       if (filter == 'Morning' && hour >= 12) return false;
@@ -381,7 +385,17 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
 
     return BlocSelector<IndexCubit, IndexState, int>(
       selector: (s) => s.navBarIndex,
-      builder: (context, navBarIndex) => PopScope(
+      builder: (context, navBarIndex) => PredictiveBackGestureListener(
+        enabled: navBarIndex == 2 && searchActive,
+        onProgress: (p) {
+          _searchShrinkT.value = p.clamp(0.0, 1.0);
+        },
+        onCommit: () {
+          _searchController.clear();
+          _searchFocusNode.unfocus();
+          setState(() {});
+        },
+        child: PopScope(
         canPop: !(navBarIndex == 2 && searchActive),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && navBarIndex == 2 && searchActive) {
@@ -462,7 +476,8 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: Container(
+                  child: RepaintBoundary(
+                    child: Container(
                     padding: const EdgeInsets.only(bottom: 14),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -482,7 +497,8 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                         ValueListenableBuilder<double>(
                           valueListenable: _searchShrinkT,
                           builder: (context, rawT, _) {
-                            final t = isKeyboardOpen ? 0.0 : rawT;
+                            final t =
+                                (isKeyboardOpen && rawT < 0.01) ? 0.0 : rawT;
                             final topGap = topPad + lerpDouble(12.0, 6.0, t)!;
                             final barHeight = lerpDouble(58.0, 44.0, t)!;
                             final hPad = lerpDouble(18.0, 14.0, t)!;
@@ -637,6 +653,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                                             context: context,
                                             builder: (sheetCtx) =>
                                                 PredictiveBackWrapper(
+                                              style: PredictiveBackStyle.sheet,
                                               onBack: () =>
                                                   Navigator.of(sheetCtx).pop(),
                                               child:
@@ -709,6 +726,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 ),
                 PullToSearchIndicator(
@@ -912,6 +930,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
       ),
       ),
       ),
+      ),
     ),
     );
   }
@@ -1100,7 +1119,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
-          cacheExtent: 600,
+          cacheExtent: 380,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
           padding: EdgeInsets.fromLTRB(
             ExcelSpacing.pageMargin - 4,

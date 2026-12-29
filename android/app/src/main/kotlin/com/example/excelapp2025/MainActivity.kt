@@ -16,6 +16,21 @@ class MainActivity : FlutterActivity() {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
+        // Request the display's highest supported refresh rate (e.g., 120Hz on One UI)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            val highestMode = activeDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (highestMode != null) {
+                val params = window.attributes
+                params.preferredDisplayModeId = highestMode.modeId
+                window.attributes = params
+            }
+        }
         super.onCreate(savedInstanceState)
     }
 }

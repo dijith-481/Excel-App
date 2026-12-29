@@ -1287,17 +1287,17 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                               ],
                             ),
                             SizedBox(height: 14 * metaReveal),
-                            Align(
-                              alignment: Alignment.topLeft,
-                              heightFactor: metaReveal,
-                              child: Opacity(
-                                opacity: metaReveal,
-                                child: Transform.translate(
-                                  offset: Offset(0, (1.0 - metaReveal) * 10),
-                                  child: _buildMetaStrip(context),
+                            if (metaReveal > 0.001)
+                              ClipRect(
+                                child: Align(
+                                  alignment: Alignment.topLeft,
+                                  heightFactor: metaReveal,
+                                  child: Opacity(
+                                    opacity: metaReveal,
+                                    child: _buildMetaStrip(context),
+                                  ),
                                 ),
                               ),
-                            ),
                             const SizedBox(height: 18),
 
                             // Connected 3-button segmented bar (About | Format | Rules)

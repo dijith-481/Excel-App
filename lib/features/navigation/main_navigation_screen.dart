@@ -102,7 +102,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<IndexCubit, IndexState>(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final overlayStyle =
+        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+
+    return BlocListener<IndexCubit, IndexState>(
       listenWhen: (prev, curr) => prev.navBarIndex != curr.navBarIndex,
       listener: (context, state) {
         // Always dismiss keyboard when switching tabs so it never leaks across pages!
@@ -119,23 +132,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           );
         }
       },
-      builder: (context, state) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final overlayStyle =
-            (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-                .copyWith(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarContrastEnforced: false,
-          statusBarIconBrightness:
-              isDark ? Brightness.light : Brightness.dark,
-          systemNavigationBarIconBrightness:
-              isDark ? Brightness.light : Brightness.dark,
-        );
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlayStyle,
-          child: Scaffold(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: Scaffold(
           resizeToAvoidBottomInset: false,
           extendBody: true,
           backgroundColor: Theme.of(context).colorScheme.surface,
@@ -143,60 +142,71 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
             child: Stack(
               children: [
                 PageView(
-                controller: _pageController,
-                physics: const ClampingScrollPhysics(),
-                pageSnapping: true,
-                onPageChanged: (index) {
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  if (!_visitedTabs.contains(index)) {
-                    setState(() => _visitedTabs.add(index));
-                  }
-                  if (index != state.navBarIndex) {
-                    context.read<IndexCubit>().updateNavIndex(index);
-                  }
-                },
-                children: List.generate(4, _buildTab),
-              ),
-              AnimatedBuilder(
-                animation: _dockEntrance,
-                builder: (context, child) {
-                  final enter = Curves.easeOutCubic.transform(
-                    ((_dockEntrance.value - 0.18) / 0.82).clamp(0.0, 1.0),
-                  );
-                  return Transform.translate(
-                    offset: Offset(0, (1.0 - enter) * 68.0),
-                    child: Opacity(opacity: enter, child: child),
-                  );
-                },
-                child: _FloatingFrostedNavDock(
-                  selectedIndex: state.navBarIndex,
-                  isVisible: state.isNavBarVisible,
-                  monochrome: state.navBarIndex == 0 && state.isReelsMode,
-                  excelButtonKey: _excelButtonKey,
-                  destinations: _destinations,
-                  onSelected: (index) {
-                    if (index == 0 && state.navBarIndex == 0) {
-                      context.read<IndexCubit>().requestHomeReset();
-                      return;
+                  controller: _pageController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  pageSnapping: true,
+                  onPageChanged: (index) {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    if (!_visitedTabs.contains(index)) {
+                      setState(() => _visitedTabs.add(index));
                     }
-                    if ((index == 1 && state.navBarIndex == 1) ||
-                        (index == 2 && state.navBarIndex == 2) ||
-                        (index == 3 && state.navBarIndex == 3)) {
-                      context.read<IndexCubit>().requestExploreSearchFocus();
-                      return;
+                    final cubit = context.read<IndexCubit>();
+                    if (index != cubit.state.navBarIndex) {
+                      cubit.updateNavIndex(index);
                     }
-                    setState(() => _visitedTabs.add(index));
-                    context.read<IndexCubit>().updateNavIndex(index);
                   },
-                  onExcelTap: _openAboutExcel,
+                  children: List.generate(4, _buildTab),
                 ),
-              ),
-            ],
-          ),
+                AnimatedBuilder(
+                  animation: _dockEntrance,
+                  builder: (context, child) {
+                    final enter = Curves.easeOutCubic.transform(
+                      ((_dockEntrance.value - 0.18) / 0.82).clamp(0.0, 1.0),
+                    );
+                    if (enter >= 0.999) return child!;
+                    return Transform.translate(
+                      offset: Offset(0, (1.0 - enter) * 68.0),
+                      child: Opacity(opacity: enter, child: child),
+                    );
+                  },
+                  child: RepaintBoundary(
+                    child: BlocBuilder<IndexCubit, IndexState>(
+                      buildWhen: (prev, curr) =>
+                          prev.navBarIndex != curr.navBarIndex ||
+                          prev.isNavBarVisible != curr.isNavBarVisible ||
+                          prev.isReelsMode != curr.isReelsMode,
+                      builder: (context, state) => _FloatingFrostedNavDock(
+                        selectedIndex: state.navBarIndex,
+                        isVisible: state.isNavBarVisible,
+                        monochrome: state.navBarIndex == 0 && state.isReelsMode,
+                        excelButtonKey: _excelButtonKey,
+                        destinations: _destinations,
+                        onSelected: (index) {
+                          if (index == 0 && state.navBarIndex == 0) {
+                            context.read<IndexCubit>().requestHomeReset();
+                            return;
+                          }
+                          if ((index == 1 && state.navBarIndex == 1) ||
+                              (index == 2 && state.navBarIndex == 2) ||
+                              (index == 3 && state.navBarIndex == 3)) {
+                            context
+                                .read<IndexCubit>()
+                                .requestExploreSearchFocus();
+                            return;
+                          }
+                          setState(() => _visitedTabs.add(index));
+                          context.read<IndexCubit>().updateNavIndex(index);
+                        },
+                        onExcelTap: _openAboutExcel,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        );
-      },
+      ),
     );
   }
 }
@@ -304,7 +314,7 @@ class _FloatingFrostedNavDock extends StatelessWidget {
                       child: FrostedGlassContainer(
                         height: 52,
                         borderRadius: ExcelRadius.pill,
-                        blurSigma: 32,
+                        blurSigma: 10,
                         color: navBg,
                         borderWidth: 1.0,
                         borderColor: navBorderColor,

@@ -253,6 +253,13 @@ class _CachedImageState extends State<CachedImage> {
             ),
           );
     } else {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final int? targetW = (widget.width != null && widget.width!.isFinite)
+          ? (widget.width! * dpr).round().clamp(32, 1280)
+          : null;
+      final int? targetH = (widget.height != null && widget.height!.isFinite)
+          ? (widget.height! * dpr).round().clamp(32, 1280)
+          : null;
       child = ColoredBox(
         color: Colors.black,
         child: Image.memory(
@@ -260,6 +267,10 @@ class _CachedImageState extends State<CachedImage> {
           width: widget.width,
           height: widget.height,
           fit: widget.fit,
+          cacheWidth: targetW,
+          cacheHeight: targetW == null ? targetH : null,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
         ),
       );
     }

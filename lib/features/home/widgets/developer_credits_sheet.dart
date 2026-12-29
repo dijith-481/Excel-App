@@ -16,17 +16,12 @@ Future<void> showDeveloperCreditsOverlay(
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       opaque: false,
-      transitionDuration: const Duration(milliseconds: 420),
-      reverseTransitionDuration: const Duration(milliseconds: 340),
-      pageBuilder: (_, __, ___) => const DeveloperCreditsSheet(),
-      transitionsBuilder: (context, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(opacity: curved, child: child);
-      },
+      transitionDuration: const Duration(milliseconds: 360),
+      reverseTransitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (_, animation, __) => DeveloperCreditsSheet(
+        routeAnimation: animation,
+      ),
+      transitionsBuilder: (context, animation, _, child) => child,
     ),
   );
 }
@@ -77,7 +72,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Pranav M',
     email: 'pranavm265@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(-0.50, -0.80),
     rotation: -0.06,
     color: Color(0xFFFFC2DA),
@@ -92,7 +87,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Anet Davis',
     email: 'anetndavis@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(0.44, -0.78),
     rotation: 0.045,
     color: Colors.white,
@@ -106,7 +101,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Nived R S',
     email: 'nivedrsalini@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(-0.55, -0.30),
     rotation: 0.04,
     color: Color(0xFFFFD4BE),
@@ -120,7 +115,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Ashwin Sajeev',
     email: 'ashmercesletifercoc@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(0.48, -0.31),
     rotation: -0.04,
     color: Color(0xFFB5F5EE),
@@ -135,7 +130,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Aaron Kurian Abraham',
     email: 'aaronkuriabraham@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(-0.14, 0.28),
     rotation: -0.02,
     color: Color(0xFFFDE68A),
@@ -149,7 +144,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Joe Cyriac',
     email: 'joecyriac20@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(0.12, 0.50),
     rotation: -0.05,
     color: Color(0xFFFFD4BE),
@@ -164,7 +159,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Isha Paulin I B',
     email: 'ishapaulinib246@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(0.48, 0.84),
     rotation: 0.045,
     color: Color(0xFFFFC2DA),
@@ -178,7 +173,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Dijith Dinesh',
     email: 'dijithdinesh481@gmail.com',
-    role: 'Revamped for 2026',
+    role: 'Contributed in 2026',
     alignment: Alignment(-0.32, 0.74),
     rotation: -0.025,
     color: Colors.white,
@@ -194,7 +189,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Niranjana A',
     email: 'niranjana6002@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(-0.42, 0.88),
     rotation: 0.035,
     color: Color(0xFFB5F5EE),
@@ -209,7 +204,7 @@ const List<_DevCredit> _credits = [
   _DevCredit(
     name: 'Anjana Anoop',
     email: 'anjanaanoop60@gmail.com',
-    role: 'Contributed to 2025 app',
+    role: 'Contributed in 2025',
     alignment: Alignment(0.08, -0.56),
     rotation: 0.03,
     color: Colors.white,
@@ -224,7 +219,12 @@ const List<_DevCredit> _credits = [
 ];
 
 class DeveloperCreditsSheet extends StatefulWidget {
-  const DeveloperCreditsSheet({super.key});
+  final Animation<double>? routeAnimation;
+
+  const DeveloperCreditsSheet({
+    super.key,
+    this.routeAnimation,
+  });
 
   @override
   State<DeveloperCreditsSheet> createState() => _DeveloperCreditsSheetState();
@@ -256,26 +256,54 @@ class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
     final size = MediaQuery.sizeOf(context);
     final hasSelection = _selected != null;
 
+    final routeAnim =
+        widget.routeAnimation ?? const AlwaysStoppedAnimation<double>(1.0);
+    final curvedRoute = CurvedAnimation(
+      parent: routeAnim,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+
     return PredictiveBackWrapper(
+      style: PredictiveBackStyle.dialog,
       onBack: () => Navigator.of(context).pop(),
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (_selected != null) setState(() => _selected = null);
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Subtle dark tint (~15%) so Credits feels just slightly deeper
-            // than the Excel Legacy page right underneath.
-            BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-              child: const ColoredBox(
-                color: Color(0x2614040C),
+      child: AnimatedBuilder(
+        animation: curvedRoute,
+        builder: (context, content) {
+          final t = curvedRoute.value;
+          final sigma = 28.0 * t;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Animated backdrop blur + subtle tint so closing dissolves
+              // seamlessly into Excel Legacy with zero saveLayer flicker!
+              if (sigma > 0.2)
+                BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                  child: ColoredBox(
+                    color: const Color(0xFF14040C).withValues(alpha: 0.15 * t),
+                  ),
+                ),
+              Opacity(
+                opacity: t.clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: 0.94 + 0.06 * t,
+                  child: content,
+                ),
               ),
-            ),
+            ],
+          );
+        },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (_selected != null) setState(() => _selected = null);
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
 
             // Subtle luminous aura centered behind the active emblem/name
             IgnorePointer(
@@ -602,6 +630,7 @@ class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
             ),
           ],
         ),
+      ),
       ),
       ),
     );

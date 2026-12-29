@@ -25,40 +25,51 @@ class ExcelAmbientBackground extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ColoredBox(color: scheme.surface),
+        // Isolate the static plasma background + orbs + watermark on its own
+        // cached GPU layer so tab swipes and list scrolls never repaint it!
+        RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: scheme.surface),
 
-        // Already-softly-blurred Multiverse plasma background
-        Opacity(
-          opacity: isDark ? 0.44 : 0.58,
-          child: Image.asset(
-            isDark
-                ? 'assets/images/multiverse_bg_dark.jpg'
-                : 'assets/images/multiverse_bg_light.jpg',
-            fit: BoxFit.cover,
-          ),
-        ),
-
-        // Soft zero-allocation corner Multiverse blooms
-        IgnorePointer(
-          child: CustomPaint(
-            painter: _AmbientOrbsPainter(isDark: isDark),
-          ),
-        ),
-
-        // Whisper-subtle centered Excel 2026 emblem watermark
-        if (showWatermark)
-          IgnorePointer(
-            child: Center(
-              child: Opacity(
-                opacity: surfaces.watermarkOpacity * 0.42,
-                child: const _WatermarkMark(size: 320),
+              // Already-softly-blurred Multiverse plasma background
+              Opacity(
+                opacity: isDark ? 0.44 : 0.58,
+                child: Image.asset(
+                  isDark
+                      ? 'assets/images/multiverse_bg_dark.jpg'
+                      : 'assets/images/multiverse_bg_light.jpg',
+                  fit: BoxFit.cover,
+                  cacheWidth: 1080,
+                  gaplessPlayback: true,
+                ),
               ),
-            ),
-          ),
 
-        // Lighter translucent surface veil so frosted cards pop clearly against rich blooms
-        Container(
-          color: scheme.surface.withValues(alpha: isDark ? 0.36 : 0.32),
+              // Soft zero-allocation corner Multiverse blooms
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: _AmbientOrbsPainter(isDark: isDark),
+                ),
+              ),
+
+              // Whisper-subtle centered Excel 2026 emblem watermark
+              if (showWatermark)
+                IgnorePointer(
+                  child: Center(
+                    child: Opacity(
+                      opacity: surfaces.watermarkOpacity * 0.42,
+                      child: const _WatermarkMark(size: 320),
+                    ),
+                  ),
+                ),
+
+              // Lighter translucent surface veil so frosted cards pop clearly against rich blooms
+              ColoredBox(
+                color: scheme.surface.withValues(alpha: isDark ? 0.36 : 0.32),
+              ),
+            ],
+          ),
         ),
 
         child,
@@ -149,6 +160,8 @@ class _WatermarkMark extends StatelessWidget {
             child: Image.asset(
               ExcelAssets.logoLockup,
               fit: BoxFit.contain,
+              cacheWidth: 640,
+              gaplessPlayback: true,
             ),
           ),
         ),

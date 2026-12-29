@@ -6,6 +6,7 @@ import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/marquee_text.dart';
+import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
@@ -56,11 +57,22 @@ class _CalendarCardState extends State<CalendarCard>
     _snapController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 620),
-    )..addListener(() {
-        if (!_snapController.isAnimating) return;
+    )
+      ..addListener(() {
         final t =
             const Cubic(0.16, 1.0, 0.3, 1.0).transform(_snapController.value);
-        setState(() => _dragX = _snapStart * (1.0 - t));
+        final next = _snapStart * (1.0 - t);
+        if (next != _dragX) {
+          setState(() => _dragX = next);
+        }
+      })
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed &&
+            !_isBlooming &&
+            _dragX != 0.0 &&
+            mounted) {
+          setState(() => _dragX = 0.0);
+        }
       });
     _heartBloomController = AnimationController(
       vsync: this,
@@ -256,61 +268,9 @@ class _CalendarCardState extends State<CalendarCard>
     final likeReveal = (-_dragX / _triggerThreshold).clamp(0.0, 1.0);
     final openReveal = (_dragX / _triggerThreshold).clamp(0.0, 1.0);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SizedBox(
-        height: 70,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Compact vertical time rail (maximizes horizontal space for the pill card!)
-            SizedBox(
-              width: 48,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 14),
-                  Text(
-                    timeStr,
-                    style: ExcelTypography.flex(
-                      fontSize: 13.5,
-                      wght: 820,
-                      wdth: 96,
-                      rond: 60,
-                      color: scheme.onSurface,
-                      tabularNums: true,
-                    ).copyWith(height: 1.0),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    periodStr,
-                    style: ExcelTypography.labelSm(
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
-                    ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
-                  ),
-                  if (widget.showLineBelow) ...[
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: Container(
-                        width: 1.4,
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.24),
-                          borderRadius: ExcelRadius.pill,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Option D — Compact single-row frosted pill card with swipe Like & Open
-            Expanded(
-              child: ClipRRect(
-                borderRadius: ExcelRadius.pill,
-                child: Stack(
-                  children: [
+    final bool needsClip = _dragX != 0.0 || _isBlooming;
+    final Widget pillStack = Stack(
+      children: [
                     // Swipe LEFT reveal: Like (bloom) / Unlike (shrink to tiny!)
                     if (_dragX < -1.5 || _isBlooming)
                       Positioned.fill(
@@ -445,8 +405,7 @@ class _CalendarCardState extends State<CalendarCard>
                     // Foreground compact pill card
                     Transform.translate(
                       offset: Offset(_dragX, 0),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
+                      child: CardSwipeGestureDetector(
                         onHorizontalDragUpdate: _onHorizontalDragUpdate,
                         onHorizontalDragEnd: _onHorizontalDragEnd,
                         onHorizontalDragCancel: _onHorizontalDragCancel,
@@ -530,9 +489,9 @@ class _CalendarCardState extends State<CalendarCard>
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              BlocBuilder<FavoritesBloc, FavoritesState>(
-                                builder: (context, favState) {
-                                  final isFav = favState.isFavorite(event.id);
+                              BlocSelector<FavoritesBloc, FavoritesState, bool>(
+                                selector: (s) => s.isFavorite(event.id),
+                                builder: (context, isFav) {
                                   return Material(
                                     color: isFav
                                         ? const Color(0xFFE11D48)
@@ -572,10 +531,68 @@ class _CalendarCardState extends State<CalendarCard>
                       ),
                     ),
                   ],
+                );
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: SizedBox(
+          height: 70,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Compact vertical time rail (maximizes horizontal space for the pill card!)
+              SizedBox(
+                width: 48,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 14),
+                    Text(
+                      timeStr,
+                      style: ExcelTypography.flex(
+                        fontSize: 13.5,
+                        wght: 820,
+                        wdth: 96,
+                        rond: 60,
+                        color: scheme.onSurface,
+                        tabularNums: true,
+                      ).copyWith(height: 1.0),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      periodStr,
+                      style: ExcelTypography.labelSm(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                      ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                    if (widget.showLineBelow) ...[
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Container(
+                          width: 1.4,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.24),
+                            borderRadius: ExcelRadius.pill,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              // Option D — Compact single-row frosted pill card with swipe Like & Open
+              Expanded(
+                child: needsClip
+                    ? ClipRRect(
+                        borderRadius: ExcelRadius.pill,
+                        child: pillStack,
+                      )
+                    : pillStack,
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -643,6 +643,7 @@ class _HomeContentState extends State<HomeContent>
   bool _isLoopingHome = false;
   bool _lastNavVisible = true;
   bool _lastReelsMode = false;
+  bool _isHomeTabActive = true;
   int _previewIndex = 0;
   Timer? _cycleTimer;
 
@@ -723,6 +724,7 @@ class _HomeContentState extends State<HomeContent>
       setState(() => _highlightClips = merged);
       _lastPrefetchIndex = -1;
       _prefetchUpcoming(0);
+      _syncActiveReelForPage(_pageOffset);
     } catch (_) {
       // Offline / error: seamlessly keep bundled + fallback catalog.
     }
@@ -779,6 +781,21 @@ class _HomeContentState extends State<HomeContent>
     }
   }
 
+  void _syncActiveReelForPage(double page) {
+    if (!_isHomeTabActive) {
+      _ReelVideoPreloader.instance.setActiveUrl(null);
+      return;
+    }
+    if (page >= 1.55 && _highlightClips.isNotEmpty) {
+      final reelOffset = (page.round() - 2).clamp(0, 100000);
+      final activeClip =
+          _highlightClips[(_previewIndex + reelOffset) % _highlightClips.length];
+      _ReelVideoPreloader.instance.setActiveUrl(activeClip.videoUrl);
+    } else {
+      _ReelVideoPreloader.instance.setActiveUrl(null);
+    }
+  }
+
   void _onPageScroll() {
     final page = _pageController.page ?? 0.0;
     if ((page - _pageOffset).abs() > 0.002) {
@@ -817,14 +834,7 @@ class _HomeContentState extends State<HomeContent>
     }
 
     // Enforce single active audio owner across ALL reels (zero overlap!).
-    if (page >= 1.65 && _highlightClips.isNotEmpty) {
-      final reelOffset = (page.round() - 2).clamp(0, 100000);
-      final activeClip =
-          _highlightClips[(_previewIndex + reelOffset) % _highlightClips.length];
-      _ReelVideoPreloader.instance.setActiveUrl(activeClip.videoUrl);
-    } else {
-      _ReelVideoPreloader.instance.setActiveUrl(null);
-    }
+    _syncActiveReelForPage(page);
   }
 
   bool _onReelScrollNotification(ScrollNotification notification) {
@@ -880,6 +890,7 @@ class _HomeContentState extends State<HomeContent>
       ),
       context: context,
       builder: (sheetCtx) => PredictiveBackWrapper(
+        style: PredictiveBackStyle.sheet,
         onBack: () => Navigator.of(sheetCtx).pop(),
         child: Wrap(children: [builder(sheetCtx)]),
       ),
@@ -935,18 +946,36 @@ class _HomeContentState extends State<HomeContent>
         ? lerpDouble(cardRestTop, cardTopAtTopRest, moveUp)!
         : lerpDouble(cardTopAtTopRest, 0.0, dock)!;
 
-    return BlocListener<IndexCubit, IndexState>(
-      listenWhen: (prev, curr) => prev.homeResetTick != curr.homeResetTick,
-      listener: (context, _) {
-        if (!_pageController.hasClients) return;
-        _lastNavVisible = true;
-        _lastNavScrollPage = 0.0;
-        _pageController.animateToPage(
-          0,
-          duration: const Duration(milliseconds: 420),
-          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-        );
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<IndexCubit, IndexState>(
+          listenWhen: (prev, curr) => prev.navBarIndex != curr.navBarIndex,
+          listener: (context, state) {
+            final active = state.navBarIndex == 0;
+            if (_isHomeTabActive != active) {
+              setState(() => _isHomeTabActive = active);
+            }
+            if (!active) {
+              _ReelVideoPreloader.instance.setActiveUrl(null);
+            } else {
+              _syncActiveReelForPage(_pageOffset);
+            }
+          },
+        ),
+        BlocListener<IndexCubit, IndexState>(
+          listenWhen: (prev, curr) => prev.homeResetTick != curr.homeResetTick,
+          listener: (context, _) {
+            if (!_pageController.hasClients) return;
+            _lastNavVisible = true;
+            _lastNavScrollPage = 0.0;
+            _pageController.animateToPage(
+              0,
+              duration: const Duration(milliseconds: 420),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            );
+          },
+        ),
+      ],
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
@@ -973,6 +1002,9 @@ class _HomeContentState extends State<HomeContent>
                     final currentReel =
                         ((index - 2) + _previewIndex) % _highlightClips.length;
                     _prefetchUpcoming(currentReel);
+                    _syncActiveReelForPage(index.toDouble());
+                  } else {
+                    _syncActiveReelForPage(index.toDouble());
                   }
                 },
                 // Infinite Reels scrolling: wraps seamlessly across all 38 items forever!
@@ -1034,7 +1066,9 @@ class _HomeContentState extends State<HomeContent>
                         clip: _highlightClips[_previewIndex],
                         bottomPadding: bottomPad,
                         showSwipeCueAfter5s: _pageOffset >= 1.85,
-                        isPlaying: _pageOffset >= 1.65,
+                        // Plays live (muted) in Card View AND with audio in Fullscreen!
+                        isPlaying: _isHomeTabActive && _pageOffset < 2.95,
+                        audioEnabled: _isHomeTabActive && _pageOffset >= 1.55,
                         showChrome: _pageOffset >= 1.45,
                         externalScrollController: _pageController,
                       ),
@@ -1122,6 +1156,7 @@ class _HomeContentState extends State<HomeContent>
                     ),
                     context: context,
                     builder: (sheetCtx) => PredictiveBackWrapper(
+                      style: PredictiveBackStyle.sheet,
                       onBack: () => Navigator.of(sheetCtx).pop(),
                       child: notificationsModal(sheetCtx),
                     ),
@@ -1892,6 +1927,7 @@ class _FullscreenReelSlide extends StatefulWidget {
   final double bottomPadding;
   final bool showSwipeCueAfter5s;
   final bool isPlaying;
+  final bool audioEnabled;
   final bool showChrome;
   final PageController? externalScrollController;
 
@@ -1901,6 +1937,7 @@ class _FullscreenReelSlide extends StatefulWidget {
     required this.bottomPadding,
     this.showSwipeCueAfter5s = false,
     this.isPlaying = true,
+    this.audioEnabled = true,
     this.showChrome = true,
     this.externalScrollController,
   });
@@ -1915,6 +1952,8 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
   bool _isPaused = false;
   bool _showPauseFlash = false;
   Timer? _pauseFlashTimer;
+  Timer? _singleTapTimer;
+  DateTime? _lastTapAt;
   bool _showSwipeCue = false;
   Timer? _swipeCueTimer;
   Drag? _externalDrag;
@@ -1960,6 +1999,7 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
   @override
   void dispose() {
     _externalDrag?.cancel();
+    _singleTapTimer?.cancel();
     _pauseFlashTimer?.cancel();
     _swipeCueTimer?.cancel();
     _cueBobController.dispose();
@@ -1983,12 +2023,27 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
     }
   }
 
-  void _onDoubleTapDown(TapDownDetails details) {
-    setState(() {
-      _isLiked = true;
-      _burstPosition = details.localPosition;
+  void _handleTapUp(TapUpDetails details) {
+    final now = DateTime.now();
+    final prev = _lastTapAt;
+    if (prev != null && now.difference(prev).inMilliseconds <= 360) {
+      // Double-tap detected: cancel pending pause/play and trigger Heart burst!
+      _singleTapTimer?.cancel();
+      _lastTapAt = null;
+      setState(() {
+        _isLiked = true;
+        _burstPosition = details.localPosition;
+      });
+      _heartBurstController.forward(from: 0.0);
+      return;
+    }
+
+    _lastTapAt = now;
+    _singleTapTimer?.cancel();
+    _singleTapTimer = Timer(const Duration(milliseconds: 280), () {
+      _lastTapAt = null;
+      if (mounted) _togglePause();
     });
-    _heartBurstController.forward(from: 0.0);
   }
 
   @override
@@ -2000,9 +2055,7 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
       behavior: widget.showChrome
           ? HitTestBehavior.opaque
           : HitTestBehavior.translucent,
-      onTap: widget.showChrome ? _togglePause : null,
-      onDoubleTapDown: widget.showChrome ? _onDoubleTapDown : null,
-      onDoubleTap: widget.showChrome ? () {} : null,
+      onTapUp: widget.showChrome ? _handleTapUp : null,
       onVerticalDragStart: widget.externalScrollController == null
           ? null
           : (details) {
@@ -2034,6 +2087,7 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
                 videoUrl: widget.clip.videoUrl!,
                 posterSource: widget.clip.image,
                 isPaused: effectivePaused,
+                audioEnabled: widget.audioEnabled,
               )
             else
               RepaintBoundary(
@@ -2399,12 +2453,14 @@ class _ReelVideoLayer extends StatefulWidget {
   final String videoUrl;
   final String posterSource;
   final bool isPaused;
+  final bool audioEnabled;
 
   const _ReelVideoLayer({
     super.key,
     required this.videoUrl,
     required this.posterSource,
     this.isPaused = false,
+    this.audioEnabled = true,
   });
 
   @override
@@ -2423,18 +2479,18 @@ class _ReelVideoPreloader {
   _ReelVideoPreloader._();
   static final _ReelVideoPreloader instance = _ReelVideoPreloader._();
 
-  static const int _maxCached = 2;
+  static const int _maxCached = 3;
   static const int _maxDiskBytes = 100 * 1024 * 1024; // 100 MB cap
   final Map<String, VideoPlayerController> _controllers = {};
   final Map<String, Future<void>> _initializing = {};
   final Set<String> _downloading = {};
-  final Set<String> _activeUrls = {};
+  final Map<String, int> _refCounts = {};
   final ValueNotifier<String?> activeUrl = ValueNotifier<String?>(null);
 
   String? get activeVideoUrl => activeUrl.value;
 
-  /// Enforces a strict single-owner audio rule: immediately mutes & pauses
-  /// every other controller so two reels can NEVER overlap audio.
+  /// Enforces a strict single-owner audio rule: immediately mutes every other
+  /// controller so two reels can NEVER overlap audio.
   void setActiveUrl(String? url) {
     if (activeUrl.value == url) return;
     activeUrl.value = url;
@@ -2442,7 +2498,11 @@ class _ReelVideoPreloader {
       if (entry.key != url) {
         try {
           entry.value.setVolume(0.0);
-          entry.value.pause();
+          // Pause non-active offscreen controllers (active card view manages
+          // its own muted playback directly).
+          if ((_refCounts[entry.key] ?? 0) == 0) {
+            entry.value.pause();
+          }
         } catch (_) {}
       }
     }
@@ -2465,19 +2525,26 @@ class _ReelVideoPreloader {
     return cached;
   }
 
+  VideoPlayerController? getInitialized(String url) => _controllers[url];
+
   VideoPlayerController? acquire(String url) {
-    _activeUrls.add(url);
+    _refCounts[url] = (_refCounts[url] ?? 0) + 1;
     return _controllers[url];
   }
 
   void release(String url) {
-    _activeUrls.remove(url);
-    final ctrl = _controllers[url];
-    if (ctrl != null && activeUrl.value != url) {
-      try {
-        ctrl.setVolume(0.0);
-        ctrl.pause();
-      } catch (_) {}
+    final next = (_refCounts[url] ?? 1) - 1;
+    if (next <= 0) {
+      _refCounts.remove(url);
+      final ctrl = _controllers[url];
+      if (ctrl != null && activeUrl.value != url) {
+        try {
+          ctrl.setVolume(0.0);
+          ctrl.pause();
+        } catch (_) {}
+      }
+    } else {
+      _refCounts[url] = next;
     }
     _evictIfNeeded();
   }
@@ -2497,19 +2564,29 @@ class _ReelVideoPreloader {
       return;
     }
     _downloading.add(url);
+    final client = http.Client();
+    IOSink? sink;
+    final tmp = File('${file.path}.part');
     try {
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-        final tmp = File('${file.path}.part');
-        await tmp.writeAsBytes(res.bodyBytes, flush: true);
-        if (await tmp.exists()) {
+      final request = http.Request('GET', Uri.parse(url));
+      final streamed = await client.send(request);
+      if (streamed.statusCode == 200) {
+        sink = tmp.openWrite();
+        await streamed.stream.pipe(sink);
+        await sink.close();
+        sink = null;
+        if (await tmp.exists() && await tmp.length() > 1024) {
           await tmp.rename(file.path);
+          unawaited(_trimDiskCache());
         }
-        unawaited(_trimDiskCache());
       }
     } catch (_) {
-      // Non-fatal: falls back to network streaming.
+      try {
+        await sink?.close();
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
     } finally {
+      client.close();
       _downloading.remove(url);
     }
   }
@@ -2594,7 +2671,7 @@ class _ReelVideoPreloader {
   void _evictIfNeeded() {
     while (_controllers.length > _maxCached) {
       final victimKey = _controllers.keys.firstWhere(
-        (k) => !_activeUrls.contains(k),
+        (k) => (_refCounts[k] ?? 0) == 0 && activeUrl.value != k,
         orElse: () => '',
       );
       if (victimKey.isEmpty) break;
@@ -2609,6 +2686,7 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
   Timer? _audioRampTimer;
   double _currentGain = 0.0;
   bool _ready = false;
+  bool _acquired = false;
 
   bool get _isAudioOwner =>
       _ReelVideoPreloader.instance.activeVideoUrl == widget.videoUrl;
@@ -2618,9 +2696,10 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
     super.initState();
     _reelsMuted.addListener(_syncVolume);
     _ReelVideoPreloader.instance.activeUrl.addListener(_onActiveUrlChanged);
-    final cached = _ReelVideoPreloader.instance.acquire(widget.videoUrl);
+    final cached = _ReelVideoPreloader.instance.getInitialized(widget.videoUrl);
     if (cached != null && cached.value.isInitialized) {
-      _controller = cached;
+      _controller = _ReelVideoPreloader.instance.acquire(widget.videoUrl);
+      _acquired = true;
       _ready = true;
       _applyPlaybackState();
     } else {
@@ -2636,33 +2715,41 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
   void _applyPlaybackState() {
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
-    final shouldPlay = !widget.isPaused && _isAudioOwner;
-    if (shouldPlay) {
-      ctrl.play();
-      _rampVolumeTo(
-        _reelsMuted.value ? 0.0 : 1.0,
-        const Duration(milliseconds: 180),
-      );
-    } else {
+    if (widget.isPaused) {
       _audioRampTimer?.cancel();
       _currentGain = 0.0;
       ctrl.setVolume(0.0);
       ctrl.pause();
+      return;
+    }
+    // Always play video when visible (both Card View muted & Fullscreen with audio!).
+    final shouldPlayAudio =
+        widget.audioEnabled && _isAudioOwner && !_reelsMuted.value;
+    final targetVol = shouldPlayAudio ? 1.0 : 0.0;
+    _audioRampTimer?.cancel();
+    _currentGain = targetVol;
+    ctrl.setVolume(targetVol);
+    if (!ctrl.value.isPlaying) {
+      ctrl.play();
     }
   }
 
   @override
   void didUpdateWidget(covariant _ReelVideoLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isPaused != widget.isPaused) {
+    if (oldWidget.isPaused != widget.isPaused ||
+        oldWidget.audioEnabled != widget.audioEnabled) {
       _applyPlaybackState();
     }
   }
 
   Future<void> _initFresh() async {
     await _ReelVideoPreloader.instance.preload(widget.videoUrl);
-    final ctrl = _ReelVideoPreloader.instance.acquire(widget.videoUrl);
-    if (!mounted || ctrl == null || !ctrl.value.isInitialized) return;
+    if (!mounted) return;
+    final ctrl = _ReelVideoPreloader.instance.getInitialized(widget.videoUrl);
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    _ReelVideoPreloader.instance.acquire(widget.videoUrl);
+    _acquired = true;
     ctrl.setVolume(0.0);
     setState(() {
       _controller = ctrl;
@@ -2693,7 +2780,7 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
   }
 
   void _syncVolume() {
-    if (!_isAudioOwner || widget.isPaused) {
+    if (!widget.audioEnabled || !_isAudioOwner || widget.isPaused) {
       _audioRampTimer?.cancel();
       _currentGain = 0.0;
       _controller?.setVolume(0.0);
@@ -2701,7 +2788,7 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
     }
     _rampVolumeTo(
       _reelsMuted.value ? 0.0 : 1.0,
-      const Duration(milliseconds: 160),
+      const Duration(milliseconds: 140),
     );
   }
 
@@ -2715,15 +2802,20 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
       ctrl.setVolume(0.0);
       ctrl.pause();
     }
-    _ReelVideoPreloader.instance.release(widget.videoUrl);
+    if (_acquired) {
+      _acquired = false;
+      _ReelVideoPreloader.instance.release(widget.videoUrl);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final ctrl = _controller;
-    final hasSize =
-        ctrl != null && ctrl.value.size.width > 0 && ctrl.value.size.height > 0;
+    final hasSize = ctrl != null &&
+        ctrl.value.isInitialized &&
+        ctrl.value.size.width > 0 &&
+        ctrl.value.size.height > 0;
     return Stack(
       fit: StackFit.expand,
       children: [

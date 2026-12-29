@@ -36,6 +36,7 @@ class _ProfileScreenMainViewState extends State<ProfileScreenMainView> {
       barrierColor: Colors.black.withValues(alpha: 0.16),
       context: context,
       builder: (sheetCtx) => PredictiveBackWrapper(
+        style: PredictiveBackStyle.sheet,
         onBack: () => Navigator.of(sheetCtx).pop(),
         child: DialogueSheet(
           title: 'Sign out?',
@@ -901,6 +902,7 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                           context: context,
                                           builder: (sheetCtx) =>
                                               PredictiveBackWrapper(
+                                            style: PredictiveBackStyle.sheet,
                                             onBack: () =>
                                                 Navigator.of(sheetCtx).pop(),
                                             child:

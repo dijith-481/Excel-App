@@ -6,6 +6,7 @@ import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/marquee_text.dart';
+import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
@@ -95,11 +96,22 @@ class _DiscoverCardState extends State<DiscoverCard>
     _snapController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 460),
-    )..addListener(() {
-        if (!_snapController.isAnimating) return;
+    )
+      ..addListener(() {
         final t =
             const Cubic(0.16, 1.0, 0.3, 1.0).transform(_snapController.value);
-        setState(() => _dragX = _snapStart * (1.0 - t));
+        final next = _snapStart * (1.0 - t);
+        if (next != _dragX) {
+          setState(() => _dragX = next);
+        }
+      })
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed &&
+            !_isBlooming &&
+            _dragX != 0.0 &&
+            mounted) {
+          setState(() => _dragX = 0.0);
+        }
       });
     _heartBloomController = AnimationController(
       vsync: this,
@@ -297,11 +309,8 @@ class _DiscoverCardState extends State<DiscoverCard>
     final likeReveal = (-_dragX / _triggerThreshold).clamp(0.0, 1.0);
     final regReveal = (_dragX / _triggerThreshold).clamp(0.0, 1.0);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(_outerRadius),
-        child: Stack(
+    final bool needsClip = _dragX != 0.0 || _isBlooming;
+    final Widget cardStack = Stack(
           children: [
             // Swipe-LEFT reveal: Like (bloom) / Unlike (shrink-out to tiny!)
             // Only rendered when drag is clearly visible (> 1.5px) so no icon leaks at rest!
@@ -435,9 +444,8 @@ class _DiscoverCardState extends State<DiscoverCard>
             Transform.translate(
               offset: Offset(_dragX, 0),
               child: RepaintBoundary(
-                child: GestureDetector(
+                child: CardSwipeGestureDetector(
                   key: _cardKey,
-                  behavior: HitTestBehavior.opaque,
                   onHorizontalDragStart: _onHorizontalDragStart,
                   onHorizontalDragUpdate: _onHorizontalDragUpdate,
                   onHorizontalDragEnd: _onHorizontalDragEnd,
@@ -538,10 +546,9 @@ class _DiscoverCardState extends State<DiscoverCard>
                             ),
                             const SizedBox(width: 6),
                             // Heart / Like button (replaces bookmark)
-                            BlocBuilder<FavoritesBloc, FavoritesState>(
-                              builder: (context, favState) {
-                                final isFav =
-                                    favState.isFavorite(widget.event.id);
+                            BlocSelector<FavoritesBloc, FavoritesState, bool>(
+                              selector: (s) => s.isFavorite(widget.event.id),
+                              builder: (context, isFav) {
                                 return Material(
                                   color: Theme.of(context).brightness ==
                                           Brightness.dark
@@ -607,11 +614,12 @@ class _DiscoverCardState extends State<DiscoverCard>
                               ),
                             ),
                             const SizedBox(width: 8),
-                            BlocBuilder<ProfileBloc, ProfileState>(
-                              builder: (context, profileState) {
-                                final isReg = profileState is ProfileLoaded &&
-                                    profileState.profileModel.registeredEvents
-                                        .any((e) => e.id == widget.event.id);
+                            BlocSelector<ProfileBloc, ProfileState, bool>(
+                              selector: (s) =>
+                                  s is ProfileLoaded &&
+                                  s.profileModel.registeredEvents
+                                      .any((e) => e.id == widget.event.id),
+                              builder: (context, isReg) {
                                 if (isReg) {
                                   return Container(
                                     padding: const EdgeInsets.symmetric(
@@ -675,7 +683,17 @@ class _DiscoverCardState extends State<DiscoverCard>
               ),
             ),
           ],
-        ),
+        );
+
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: needsClip
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(_outerRadius),
+                child: cardStack,
+              )
+            : cardStack,
       ),
     );
   }
