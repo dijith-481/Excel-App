@@ -19,7 +19,7 @@ class DevicePerfService {
   DevicePerfService._();
   static final DevicePerfService instance = DevicePerfService._();
 
-  static const String _prefKey = 'perf_tier_override_v1';
+  static const String _prefKey = 'perf_tier_override_v2';
 
   /// Always start in the original full visual design unless the user saved
   /// Low-Power Mode or sustained severe frame drops trigger auto-fallback.
@@ -72,9 +72,6 @@ class DevicePerfService {
     } else if (saved == 'high') {
       _userLocked = true;
       tierNotifier.value = PerfTier.high;
-    } else if (saved == 'balanced') {
-      _userLocked = true;
-      tierNotifier.value = PerfTier.balanced;
     }
   }
 

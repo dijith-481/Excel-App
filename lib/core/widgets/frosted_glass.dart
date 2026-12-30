@@ -40,77 +40,83 @@ class FrostedGlassContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final perf = DevicePerfService.instance;
-    final radius = borderRadius ?? ExcelRadius.xlAll;
-    final useBlur = allowLiveBlur && perf.allowLiveBlur && blurSigma > 0.5;
+    return ValueListenableBuilder<PerfTier>(
+      valueListenable: perf.tierNotifier,
+      child: child,
+      builder: (context, _, child) {
+        final radius = borderRadius ?? ExcelRadius.xlAll;
+        final useBlur = allowLiveBlur && perf.allowLiveBlur && blurSigma > 0.5;
 
-    // Boost opacity when live blur is disabled so readability matches frosted glass
-    // and allows GPU early-Z culling on lite devices.
-    final baseColor = color ??
-        (isDark ? const Color(0xFF22202A) : const Color(0xFFFDFBFF));
-    final double targetAlpha = useBlur
-        ? baseColor.a
-        : (perf.isLite ? 1.0 : baseColor.a.clamp(0.90, 0.96));
-    final fill = baseColor.withValues(alpha: targetAlpha);
+        // Boost opacity when live blur is disabled so readability matches frosted glass
+        // and allows GPU early-Z culling on lite devices.
+        final baseColor = color ??
+            (isDark ? const Color(0xFF22202A) : const Color(0xFFFDFBFF));
+        final double targetAlpha = useBlur
+            ? baseColor.a
+            : (perf.isLite ? 1.0 : baseColor.a.clamp(0.90, 0.96));
+        final fill = baseColor.withValues(alpha: targetAlpha);
 
-    final stroke = borderColor ??
-        (isDark
-            ? Colors.white.withValues(alpha: 0.14)
-            : Colors.white.withValues(alpha: 0.82));
+        final stroke = borderColor ??
+            (isDark
+                ? Colors.white.withValues(alpha: 0.14)
+                : Colors.white.withValues(alpha: 0.82));
 
-    final effectiveShadows =
-        (perf.allowShadows && boxShadow != null && boxShadow!.isNotEmpty)
-            ? boxShadow
-            : null;
+        final effectiveShadows =
+            (perf.allowShadows && boxShadow != null && boxShadow!.isNotEmpty)
+                ? boxShadow
+                : null;
 
-    if (!useBlur) {
-      return Container(
-        width: width,
-        height: height,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: fill,
+        if (!useBlur) {
+          return Container(
+            width: width,
+            height: height,
+            padding: padding,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: radius,
+              border: borderWidth > 0
+                  ? Border.all(color: stroke, width: borderWidth)
+                  : null,
+              boxShadow: effectiveShadows,
+            ),
+            child: child,
+          );
+        }
+
+        final cappedSigma = blurSigma.clamp(0.0, 10.0);
+        Widget content = ClipRRect(
           borderRadius: radius,
-          border: borderWidth > 0
-              ? Border.all(color: stroke, width: borderWidth)
-              : null,
-          boxShadow: effectiveShadows,
-        ),
-        child: child,
-      );
-    }
-
-    final cappedSigma = blurSigma.clamp(0.0, 10.0);
-    Widget content = ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: cappedSigma, sigmaY: cappedSigma),
-        child: Container(
-          width: width,
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: radius,
-            border: borderWidth > 0
-                ? Border.all(color: stroke, width: borderWidth)
-                : null,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: cappedSigma, sigmaY: cappedSigma),
+            child: Container(
+              width: width,
+              height: height,
+              padding: padding,
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: radius,
+                border: borderWidth > 0
+                    ? Border.all(color: stroke, width: borderWidth)
+                    : null,
+              ),
+              child: child,
+            ),
           ),
-          child: child,
-        ),
-      ),
+        );
+
+        if (effectiveShadows != null) {
+          content = DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: effectiveShadows,
+            ),
+            child: content,
+          );
+        }
+
+        return content;
+      },
     );
-
-    if (effectiveShadows != null) {
-      content = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: effectiveShadows,
-        ),
-        child: content,
-      );
-    }
-
-    return content;
   }
 }
 
