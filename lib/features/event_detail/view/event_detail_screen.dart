@@ -890,19 +890,21 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       );
     }
 
-    final hasFee = widget.feeLabel.trim().isNotEmpty && widget.feeLabel != '₹0';
+    final displayFee =
+        (widget.feeLabel.trim().isEmpty || widget.feeLabel == '₹0')
+            ? 'Free'
+            : widget.feeLabel;
     final hasPrize = widget.prizeLabel.trim().isNotEmpty &&
         widget.prizeLabel.toLowerCase() != 'free';
     final secondRow = <Widget>[
-      if (hasFee)
-        Expanded(
-          child: pill(
-            Icons.payments_outlined,
-            'Entry Fee',
-            widget.feeLabel,
-            const Color(0xFF6B46C1),
-          ),
+      Expanded(
+        child: pill(
+          Icons.payments_outlined,
+          'Entry Fee',
+          displayFee,
+          const Color(0xFF6B46C1),
         ),
+      ),
       if (hasPrize)
         Expanded(
           child: pill(
@@ -2076,7 +2078,10 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       );
     }
 
-    final hasFee = widget.feeLabel.trim().isNotEmpty && widget.feeLabel != '₹0';
+    final displayFee =
+        (widget.feeLabel.trim().isEmpty || widget.feeLabel == '₹0')
+            ? 'Free'
+            : widget.feeLabel;
     final hasPrize = widget.prizeLabel.trim().isNotEmpty &&
         widget.prizeLabel.toLowerCase() != 'free';
     final entries = <MapEntry<String, String>>[
@@ -2084,7 +2089,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       MapEntry('Time', widget.timeLabel),
       MapEntry('Venue', widget.venueLabel),
       if (hasPrize) MapEntry('Prize', widget.prizeLabel),
-      if (hasFee) MapEntry('Entry', widget.feeLabel),
+      MapEntry('Entry', displayFee),
       MapEntry('Team', widget.teamLabel),
     ];
     final rows = <Widget>[];
