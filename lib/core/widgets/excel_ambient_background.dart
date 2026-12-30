@@ -339,6 +339,7 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.excelColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Stack(
       fit: StackFit.expand,
@@ -350,7 +351,24 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.low,
                 )
-              : ColoredBox(color: scheme.surface),
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: scheme.surface),
+                    Opacity(
+                      opacity: isDark ? 0.44 : 0.58,
+                      child: Image.asset(
+                        isDark
+                            ? 'assets/images/multiverse_bg_dark.jpg'
+                            : 'assets/images/multiverse_bg_light.jpg',
+                        fit: BoxFit.cover,
+                        cacheWidth: 640,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.low,
+                      ),
+                    ),
+                  ],
+                ),
         ),
         widget.child,
       ],

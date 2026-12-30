@@ -415,6 +415,10 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
   @override
   void didUpdateWidget(covariant _EventDetailSheetLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.selectedTabIndex != oldWidget.selectedTabIndex) {
+      _tabSlideDir =
+          widget.selectedTabIndex > oldWidget.selectedTabIndex ? 1 : -1;
+    }
     if (widget.registrationData != oldWidget.registrationData &&
         widget.registrationData != null) {
       _loadRegistrationAndTeam();
@@ -886,6 +890,43 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       );
     }
 
+    final hasFee = widget.feeLabel.trim().isNotEmpty && widget.feeLabel != '₹0';
+    final hasPrize = widget.prizeLabel.trim().isNotEmpty &&
+        widget.prizeLabel.toLowerCase() != 'free';
+    final secondRow = <Widget>[
+      if (hasFee)
+        Expanded(
+          child: pill(
+            Icons.payments_outlined,
+            'Entry Fee',
+            widget.feeLabel,
+            const Color(0xFF6B46C1),
+          ),
+        ),
+      if (hasPrize)
+        Expanded(
+          child: pill(
+            Icons.emoji_events_outlined,
+            'Prize',
+            widget.prizeLabel,
+            const Color(0xFFC2820A),
+          ),
+        ),
+      Expanded(
+        child: pill(
+          Icons.groups_outlined,
+          'Team',
+          widget.teamLabel,
+          const Color(0xFFB83280),
+        ),
+      ),
+    ];
+    final spacedSecondRow = <Widget>[];
+    for (var i = 0; i < secondRow.length; i++) {
+      if (i > 0) spacedSecondRow.add(const SizedBox(width: 8));
+      spacedSecondRow.add(secondRow[i]);
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -920,36 +961,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           ],
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: pill(
-                Icons.payments_outlined,
-                'Entry Fee',
-                widget.feeLabel,
-                const Color(0xFF6B46C1),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: pill(
-                Icons.emoji_events_outlined,
-                'Prize',
-                widget.prizeLabel,
-                const Color(0xFFC2820A),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: pill(
-                Icons.groups_outlined,
-                'Team',
-                widget.teamLabel,
-                const Color(0xFFB83280),
-              ),
-            ),
-          ],
-        ),
+        Row(children: spacedSecondRow),
       ],
     );
   }
@@ -1158,17 +1170,22 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                 builder: (context, constraints) {
                                   final segW = constraints.maxWidth / 3;
                                   final showPill = widget.selectedTabIndex < 3;
+                                  final clampedIdx =
+                                      widget.selectedTabIndex.clamp(0, 2);
                                   return Stack(
                                     children: [
-                                      if (showPill)
-                                        AnimatedPositioned(
+                                      AnimatedPositioned(
+                                        duration:
+                                            const Duration(milliseconds: 240),
+                                        curve: ExcelMotion.easeOut,
+                                        left: clampedIdx * segW,
+                                        top: 0,
+                                        bottom: 0,
+                                        width: segW,
+                                        child: AnimatedOpacity(
                                           duration:
-                                              const Duration(milliseconds: 240),
-                                          curve: ExcelMotion.easeOut,
-                                          left: widget.selectedTabIndex * segW,
-                                          top: 0,
-                                          bottom: 0,
-                                          width: segW,
+                                              const Duration(milliseconds: 180),
+                                          opacity: showPill ? 1.0 : 0.0,
                                           child: DecoratedBox(
                                             decoration: BoxDecoration(
                                               color: widget.accent,
@@ -1176,6 +1193,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                             ),
                                           ),
                                         ),
+                                      ),
                                       Positioned.fill(
                                         child: Row(
                                           crossAxisAlignment:
@@ -1486,7 +1504,27 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                           : (_isLoadingTeam
                                                               ? 'Fetching your team code & members…'
                                                               : 'You are registered for this event'))
-                                                      : '${widget.feeLabel == '₹0' ? 'Entry Free' : 'Fee ${widget.feeLabel}'}  •  ${widget.prizeLabel} Pool',
+                                                      : () {
+                                                          final hasFee = widget
+                                                                  .feeLabel
+                                                                  .trim()
+                                                                  .isNotEmpty &&
+                                                              widget.feeLabel !=
+                                                                  '₹0';
+                                                          final hasPrize = widget
+                                                                  .prizeLabel
+                                                                  .trim()
+                                                                  .isNotEmpty &&
+                                                              widget.prizeLabel
+                                                                      .toLowerCase() !=
+                                                                  'free';
+                                                          final feePart = hasFee
+                                                              ? 'Fee ${widget.feeLabel}'
+                                                              : 'Entry Free';
+                                                          return hasPrize
+                                                              ? '$feePart  •  ${widget.prizeLabel} Pool'
+                                                              : feePart;
+                                                        }(),
                                               style: ExcelTypography.labelSm(
                                                 color: Colors.white
                                                     .withValues(alpha: 0.90),
@@ -2026,34 +2064,40 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       );
     }
 
+    final hasFee = widget.feeLabel.trim().isNotEmpty && widget.feeLabel != '₹0';
+    final hasPrize = widget.prizeLabel.trim().isNotEmpty &&
+        widget.prizeLabel.toLowerCase() != 'free';
+    final entries = <MapEntry<String, String>>[
+      MapEntry('Date', widget.dateLabel),
+      MapEntry('Time', widget.timeLabel),
+      MapEntry('Venue', widget.venueLabel),
+      if (hasPrize) MapEntry('Prize', widget.prizeLabel),
+      if (hasFee) MapEntry('Entry', widget.feeLabel),
+      MapEntry('Team', widget.teamLabel),
+    ];
+    final rows = <Widget>[];
+    for (var i = 0; i < entries.length; i += 2) {
+      if (i > 0) rows.add(const SizedBox(height: 6));
+      final left = entries[i];
+      final right = i + 1 < entries.length ? entries[i + 1] : null;
+      rows.add(
+        Row(
+          children: [
+            item(left.key, left.value),
+            const SizedBox(width: 10),
+            if (right != null)
+              item(right.key, right.value)
+            else
+              const Expanded(child: SizedBox.shrink()),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            item('Date', widget.dateLabel),
-            const SizedBox(width: 10),
-            item('Time', widget.timeLabel),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            item('Venue', widget.venueLabel),
-            const SizedBox(width: 10),
-            item('Prize', widget.prizeLabel),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            item('Entry', widget.feeLabel),
-            const SizedBox(width: 10),
-            item('Team', widget.teamLabel),
-          ],
-        ),
-      ],
+      children: rows,
     );
   }
 
