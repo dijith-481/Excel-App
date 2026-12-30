@@ -39,17 +39,19 @@ https://excelmec.org/.well-known/assetlinks.json
       "namespace": "android_app",
       "package_name": "org.excelmec",
       "sha256_cert_fingerprints": [
-        "02:9C:0E:92:47:E8:5B:C7:2F:2C:AC:68:70:C5:5F:A6:9D:34:D2:13:40:12:16:5B:F4:A3:24:DF:9E:41:A4:88",
-        "REPLACE_WITH_RELEASE_OR_PLAY_APP_SIGNING_SHA256"
+        "BB:EC:7C:59:95:98:7B:C3:93:F9:65:21:A7:26:DA:DC:49:AA:7A:08:82:7A:40:B4:0E:F8:D4:91:93:F0:DD:73",
+        "C1:95:A2:5D:FE:82:B2:38:FA:11:1D:CA:D2:21:64:49:F4:CD:1B:05:F5:D3:41:4D:D4:98:E7:6F:48:62:B4:25",
+        "02:9C:0E:92:47:E8:5B:C7:2F:2C:AC:68:70:C5:5F:A6:9D:34:D2:13:40:12:16:5B:F4:A3:24:DF:9E:41:A4:88"
       ]
     }
   }
 ]
 ```
 
-> **Production note:**
-> The first fingerprint above is the **debug keystore** SHA-256 (for local testing).
-> Before production launch, **add the release keystore SHA-256** (and if distributing on Google Play with Play App Signing, copy the **App signing key certificate SHA-256** from *Play Console → Setup → App integrity*). Both debug and release fingerprints can live in the same array.
+> **Fingerprint reference:**
+> - `BB:EC:7C:...DD:73` — **Google Play App Signing key** (production Play Store installs)
+> - `C1:95:A2:...B4:25` — **Release / Upload keystore** (sideloaded release APKs)
+> - `02:9C:0E:...A4:88` — **Debug keystore** (local debug testing; can be removed post-launch if desired)
 
 ---
 
