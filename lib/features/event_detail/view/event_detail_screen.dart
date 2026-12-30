@@ -1728,8 +1728,20 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
       duration: const Duration(milliseconds: 220),
       switchInCurve: ExcelMotion.easeOut,
       switchOutCurve: Curves.easeIn,
+      layoutBuilder: (currentChild, previousChildren) {
+        // Pin to topLeft so tabs of different heights never jump vertically
+        // during crossfade/slide (AnimatedSwitcher defaults to Alignment.center).
+        return Stack(
+          alignment: Alignment.topLeft,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        );
+      },
       transitionBuilder: (child, anim) {
-        final isIncoming = child.key == ValueKey('tab-${widget.selectedTabIndex}');
+        final isIncoming =
+            child.key == ValueKey('tab-${widget.selectedTabIndex}');
         final beginX = isIncoming ? _tabSlideDir * 0.08 : -_tabSlideDir * 0.08;
         return SlideTransition(
           position: Tween<Offset>(
