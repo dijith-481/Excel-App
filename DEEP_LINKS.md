@@ -53,16 +53,44 @@ https://excelmec.org/.well-known/assetlinks.json
 
 ---
 
-## 3. Required Web Route
+## 3. Required Web Route & Team Registration QR Flow
 
 Handle this route on `excelmec.org`:
 
 - **`GET /events/:eventId`**
   - Optional query parameter: **`teamCode`** (integer team ID).
-  - If `teamCode` is present:
-    1. Load the event details for `:eventId`.
-    2. Pre-open / pre-fill the **Join Team** modal with `teamCode`.
-    3. If the user is not signed in, prompt sign-in and preserve `teamCode` after redirect.
+
+### A. Opening a Scanned Team Invite QR (`?teamCode=<teamId>`)
+
+1. Parse `:eventId` and optional `?teamCode=<teamId>` from the URL.
+2. Load event details via `GET /api/events/:eventId` (with Bearer token if signed in).
+3. If `teamCode` is present:
+   - **Not signed in**: Prompt sign-in and preserve `teamCode` across the redirect (e.g. `redirect=/events/<eventId>?teamCode=<teamId>`).
+   - **Signed in**: Fetch team preview via `GET /api/Team/:teamId` (shows team `name`, `id`, and current `members`).
+   - **Open / pre-fill the Join Team modal** with `teamCode` and a clear **Join `<teamName>`** action:
+     - Not yet registered → `POST /api/registration` with `{ "eventId": <int>, "teamId": <int> }`.
+     - Already registered in a different team → `PUT /api/registration/team` with `{ "eventId": <int>, "teamId": <int> }`.
+     - Already in this exact team → show *"You're already in this team"* with the team roster.
+     - On `422` → show the backend error message (e.g. registration closed, team full, or invalid team code).
+   - Clear `?teamCode=...` from the URL bar only **after** joining or dismissing, so page refreshes keep the invite flow intact.
+
+### B. Generating the Team Invite QR on the Website
+
+Once a user creates or joins a team on the website, display a **Share / Invite QR** using the **exact same canonical URL** the mobile app generates so web and app QRs are 100% interoperable:
+
+```text
+https://excelmec.org/events/<eventId>?teamCode=<teamId>
+```
+
+- Show the numeric **Team Code (`<teamId>`)** with a **Copy** button right below the QR.
+- When another user scans this QR:
+  - **App installed** → opens directly inside the Excel 2026 app (verified via `assetlinks.json`).
+  - **No app installed** → opens this exact web page with the Join Team modal pre-filled.
+- For solo / non-team events, generate `https://excelmec.org/events/<eventId>` (no `teamCode`).
+
+### C. Note on Scope
+
+Because `AndroidManifest.xml` specifies `android:pathPrefix="/events"`, **only** `/events/...` links open in the app. All other `excelmec.org` URLs (homepage, about, sponsors, etc.) continue opening normally in the browser.
 
 ---
 
