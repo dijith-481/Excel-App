@@ -66,16 +66,6 @@ const List<_HighlightClip> _rawHighlightClips = [
     image: 'https://pub-ed8f175869804db79cd50af33db33965.r2.dev/posters/reel_dl_17.webp',
     videoUrl: '$_r2VideosBase/reel_dl_17.mp4',
   ),
-  // === TOP PRIORITY: custom 10s 9:16 MP4 montage reels (streamed from R2) ===
-  // Each uses a bundled local poster underneath for 0ms instant first frame!
-  _HighlightClip(
-    category: 'Excel 2026  •  Launch',
-    group: 'launch',
-    title: 'Logo Launch',
-    subtitle: 'Excel 2026 Logo Launch montage.',
-    image: 'assets/reels/launch_logo_reveal.webp',
-    videoUrl: '$_r2VideosBase/reel_logo_launch_2026.mp4',
-  ),
   _HighlightClip(
     category: 'Excel 2025  •  Throwback',
     group: 'e25',
@@ -1773,14 +1763,6 @@ class _HomeHeroOverlay extends StatelessWidget {
               scale: 0.90 + 0.10 * logoIn,
               child: Builder(
                 builder: (context) {
-                  // Phase A (0.00 -> 0.45): exact real PNG silhouette shimmers in.
-                  // Phase B (0.36 -> 0.62): full-color glossy logo crossfades in cleanly!
-                  final sweepT =
-                      Curves.easeInOut.transform((entrance / 0.45).clamp(0.0, 1.0));
-                  final realColorT = Curves.easeOutCubic
-                      .transform(((entrance - 0.36) / 0.26).clamp(0.0, 1.0));
-                  final ghostOpacity = (1.0 - realColorT).clamp(0.0, 1.0);
-
                   final realMark = logoBlur > 0.25
                       ? ImageFiltered(
                           imageFilter: ImageFilter.blur(
@@ -1797,52 +1779,10 @@ class _HomeHeroOverlay extends StatelessWidget {
                           whiteBlend: colorBlend,
                         );
 
-                  if (ghostOpacity <= 0.01) {
-                    return realMark;
-                  }
-
-                  final silhouette = Image.asset(
-                    'assets/logos/excel_2026_silhouette.png',
-                    width: logoSize,
-                    height: logoSize,
-                    fit: BoxFit.contain,
-                    color: scheme.primary,
-                    colorBlendMode: BlendMode.srcIn,
-                  );
-
-                  final edge = -0.25 + 1.50 * sweepT;
-                  return SizedBox.square(
-                    dimension: logoSize,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Opacity(
-                          opacity: ghostOpacity,
-                          child: ShaderMask(
-                            blendMode: BlendMode.dstIn,
-                            shaderCallback: (bounds) => LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: const [
-                                Colors.white,
-                                Colors.white,
-                                Colors.transparent,
-                              ],
-                              stops: [
-                                0.0,
-                                (edge - 0.14).clamp(0.0, 1.0),
-                                (edge + 0.14).clamp(0.0, 1.0),
-                              ],
-                            ).createShader(bounds),
-                            child: silhouette,
-                          ),
-                        ),
-                        Opacity(
-                          opacity: realColorT,
-                          child: realMark,
-                        ),
-                      ],
-                    ),
+                  if (logoIn >= 0.999) return realMark;
+                  return Opacity(
+                    opacity: logoIn,
+                    child: realMark,
                   );
                 },
               ),
@@ -3277,34 +3217,34 @@ List<EventModel> debugPreviewUpcomingEvents() {
 
   return [
     // ── Day 1 (9 events) ──
-    make(id: 101, name: 'Remap 2.0', icon: 'assets/images/remap.png', type: 'talk', category: 'Flagship', venue: 'Main Auditorium, MEC', day: 1, at: now.add(const Duration(minutes: 20)), about: 'Hardware demos and live keynote drops.'),
-    make(id: 102, name: 'CyberQuest', icon: 'assets/images/cyberquest.png', type: 'competition', category: 'CS-Tech', venue: 'CCF Lab, MEC Kochi', day: 1, at: now.add(const Duration(hours: 1, minutes: 30)), prize: 15000, team: true, about: 'Fast-paced Jeopardy CTF battle.'),
-    make(id: 103, name: 'Decode Die', icon: 'assets/images/bts.png', type: 'competition', category: 'Gen-Tech', venue: 'EC Block, Room 302', day: 1, at: now.add(const Duration(hours: 3)), prize: 8000, team: true, about: 'Chip architecture reverse-engineering challenge.'),
-    make(id: 108, name: 'TinyML Lab', icon: 'assets/images/lol.png', type: 'workshop', category: 'Workshops', venue: 'SDPK Hall, 2nd Floor', day: 1, at: d1.add(const Duration(hours: 10, minutes: 30)), about: 'Deploy neural nets directly on microcontrollers.'),
-    make(id: 109, name: 'Pixel Craft', icon: 'assets/images/blindinglights.png', type: 'workshop', category: 'Workshops', venue: 'Design Studio A', day: 1, at: d1.add(const Duration(hours: 13, minutes: 0)), about: 'Hands-on kinetic typography and shaders.'),
-    make(id: 110, name: 'Code Sprint', icon: 'assets/images/cyberquest.png', type: 'competition', category: 'CS-Tech', venue: 'CS Lab 1', day: 1, at: d1.add(const Duration(hours: 14, minutes: 30)), prize: 12000, team: true, about: 'Timed algorithmic problem-solving showdown.'),
-    make(id: 111, name: 'AI Ethics', icon: 'assets/images/remap.png', type: 'talk', category: 'Talks', venue: 'Seminar Hall C', day: 1, at: d1.add(const Duration(hours: 16, minutes: 0)), reg: false, about: 'Panel on responsible frontier AI systems.'),
-    make(id: 112, name: 'Laser Night', icon: 'assets/images/blindinglights.png', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 1, at: d1.add(const Duration(hours: 19, minutes: 0)), reg: false, about: 'Opening laser and synthwave showcase.'),
+    make(id: 101, name: 'Remap 2.0', icon: 'assets/images/event_art_coral.jpg', type: 'talk', category: 'Flagship', venue: 'Main Auditorium, MEC', day: 1, at: now.add(const Duration(minutes: 20)), about: 'Hardware demos and live keynote drops.'),
+    make(id: 102, name: 'CyberQuest', icon: 'assets/images/event_art_teal.jpg', type: 'competition', category: 'CS-Tech', venue: 'CCF Lab, MEC Kochi', day: 1, at: now.add(const Duration(hours: 1, minutes: 30)), prize: 15000, team: true, about: 'Fast-paced Jeopardy CTF battle.'),
+    make(id: 103, name: 'Decode Die', icon: 'assets/images/event_art_magenta.jpg', type: 'competition', category: 'Gen-Tech', venue: 'EC Block, Room 302', day: 1, at: now.add(const Duration(hours: 3)), prize: 8000, team: true, about: 'Chip architecture reverse-engineering challenge.'),
+    make(id: 108, name: 'TinyML Lab', icon: 'assets/images/event_art_violet.jpg', type: 'workshop', category: 'Workshops', venue: 'SDPK Hall, 2nd Floor', day: 1, at: d1.add(const Duration(hours: 10, minutes: 30)), about: 'Deploy neural nets directly on microcontrollers.'),
+    make(id: 109, name: 'Pixel Craft', icon: 'assets/images/event_art_emerald.jpg', type: 'workshop', category: 'Workshops', venue: 'Design Studio A', day: 1, at: d1.add(const Duration(hours: 13, minutes: 0)), about: 'Hands-on kinetic typography and shaders.'),
+    make(id: 110, name: 'Code Sprint', icon: 'assets/images/event_art_teal.jpg', type: 'competition', category: 'CS-Tech', venue: 'CS Lab 1', day: 1, at: d1.add(const Duration(hours: 14, minutes: 30)), prize: 12000, team: true, about: 'Timed algorithmic problem-solving showdown.'),
+    make(id: 111, name: 'AI Ethics', icon: 'assets/images/event_art_coral.jpg', type: 'talk', category: 'Talks', venue: 'Seminar Hall C', day: 1, at: d1.add(const Duration(hours: 16, minutes: 0)), reg: false, about: 'Panel on responsible frontier AI systems.'),
+    make(id: 112, name: 'Laser Night', icon: 'assets/images/event_art_emerald.jpg', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 1, at: d1.add(const Duration(hours: 19, minutes: 0)), reg: false, about: 'Opening laser and synthwave showcase.'),
     // Finished sample event (renders at the end of Home stories with watched ring)
-    make(id: 107, name: 'Inaugural', icon: 'assets/images/bts.png', type: 'talk', category: 'General', venue: 'Main Auditorium, MEC', day: 1, at: now.subtract(const Duration(hours: 5)), reg: false, about: 'Opening ceremony of Excel 2026.'),
+    make(id: 107, name: 'Inaugural', icon: 'assets/images/event_art_magenta.jpg', type: 'talk', category: 'General', venue: 'Main Auditorium, MEC', day: 1, at: now.subtract(const Duration(hours: 5)), reg: false, about: 'Opening ceremony of Excel 2026.'),
 
     // ── Day 2 (8 events) ──
-    make(id: 113, name: 'RoboWars', icon: 'assets/images/bts.png', type: 'competition', category: 'Gen-Tech', venue: 'Main Courtyard', day: 2, at: d2.add(const Duration(hours: 9, minutes: 30)), prize: 25000, team: true, about: 'Heavyweight combat robotics arena.'),
-    make(id: 104, name: 'Logo Talk', icon: 'assets/images/lol.png', type: 'workshop', category: 'Workshops', venue: 'Seminar Hall B', day: 2, at: d2.add(const Duration(hours: 11, minutes: 0)), about: 'Inside the Excel 2026 Multiverse identity.'),
-    make(id: 114, name: 'Cloud Native', icon: 'assets/images/cyberquest.png', type: 'workshop', category: 'Workshops', venue: 'CCF Lab 2', day: 2, at: d2.add(const Duration(hours: 12, minutes: 30)), about: 'Zero-downtime Kubernetes workshop.'),
-    make(id: 115, name: 'Quiz Bowl', icon: 'assets/images/remap.png', type: 'competition', category: 'Non-Tech', venue: 'Auditorium Annex', day: 2, at: d2.add(const Duration(hours: 14, minutes: 0)), prize: 6000, team: true, about: 'Rapid-fire tech & pop-culture quiz.'),
-    make(id: 116, name: 'Drone Dash', icon: 'assets/images/bts.png', type: 'competition', category: 'Gen-Tech', venue: 'MEC Ground', day: 2, at: d2.add(const Duration(hours: 15, minutes: 30)), prize: 18000, team: true, about: 'High-speed FPV obstacle course.'),
-    make(id: 117, name: 'Founder Fire', icon: 'assets/images/lol.png', type: 'talk', category: 'Talks', venue: 'Innovation Hub', day: 2, at: d2.add(const Duration(hours: 16, minutes: 45)), reg: false, about: 'Stories from alumni startup founders.'),
-    make(id: 118, name: 'Indie Jam', icon: 'assets/images/blindinglights.png', type: 'proshow', category: 'General', venue: 'Amphitheatre', day: 2, at: d2.add(const Duration(hours: 18, minutes: 15)), reg: false, about: 'Acoustic sunset session.'),
-    make(id: 105, name: 'Blinding', icon: 'assets/images/blindinglights.png', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 2, at: d2.add(const Duration(hours: 20, minutes: 0)), reg: false, about: 'Night concert and laser showcase.'),
+    make(id: 113, name: 'RoboWars', icon: 'assets/images/event_art_magenta.jpg', type: 'competition', category: 'Gen-Tech', venue: 'Main Courtyard', day: 2, at: d2.add(const Duration(hours: 9, minutes: 30)), prize: 25000, team: true, about: 'Heavyweight combat robotics arena.'),
+    make(id: 104, name: 'Logo Talk', icon: 'assets/images/event_art_violet.jpg', type: 'workshop', category: 'Workshops', venue: 'Seminar Hall B', day: 2, at: d2.add(const Duration(hours: 11, minutes: 0)), about: 'Inside the Excel 2026 Multiverse identity.'),
+    make(id: 114, name: 'Cloud Native', icon: 'assets/images/event_art_teal.jpg', type: 'workshop', category: 'Workshops', venue: 'CCF Lab 2', day: 2, at: d2.add(const Duration(hours: 12, minutes: 30)), about: 'Zero-downtime Kubernetes workshop.'),
+    make(id: 115, name: 'Quiz Bowl', icon: 'assets/images/event_art_coral.jpg', type: 'competition', category: 'Non-Tech', venue: 'Auditorium Annex', day: 2, at: d2.add(const Duration(hours: 14, minutes: 0)), prize: 6000, team: true, about: 'Rapid-fire tech & pop-culture quiz.'),
+    make(id: 116, name: 'Drone Dash', icon: 'assets/images/event_art_magenta.jpg', type: 'competition', category: 'Gen-Tech', venue: 'MEC Ground', day: 2, at: d2.add(const Duration(hours: 15, minutes: 30)), prize: 18000, team: true, about: 'High-speed FPV obstacle course.'),
+    make(id: 117, name: 'Founder Fire', icon: 'assets/images/event_art_violet.jpg', type: 'talk', category: 'Talks', venue: 'Innovation Hub', day: 2, at: d2.add(const Duration(hours: 16, minutes: 45)), reg: false, about: 'Stories from alumni startup founders.'),
+    make(id: 118, name: 'Indie Jam', icon: 'assets/images/event_art_emerald.jpg', type: 'proshow', category: 'General', venue: 'Amphitheatre', day: 2, at: d2.add(const Duration(hours: 18, minutes: 15)), reg: false, about: 'Acoustic sunset session.'),
+    make(id: 105, name: 'Blinding', icon: 'assets/images/event_art_emerald.jpg', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 2, at: d2.add(const Duration(hours: 20, minutes: 0)), reg: false, about: 'Night concert and laser showcase.'),
 
     // ── Day 3 (7 events) ──
-    make(id: 119, name: 'UX Jam', icon: 'assets/images/lol.png', type: 'competition', category: 'Non-Tech', venue: 'Design Studio B', day: 3, at: d3.add(const Duration(hours: 9, minutes: 0)), prize: 10000, team: true, about: '3-hour product critique and redesign sprint.'),
+    make(id: 119, name: 'UX Jam', icon: 'assets/images/event_art_violet.jpg', type: 'competition', category: 'Non-Tech', venue: 'Design Studio B', day: 3, at: d3.add(const Duration(hours: 9, minutes: 0)), prize: 10000, team: true, about: '3-hour product critique and redesign sprint.'),
     make(id: 106, name: 'HackMEC', icon: 'assets/images/multiverse_bg_light.jpg', type: 'competition', category: 'CS-Tech', venue: 'Innovation Hub', day: 3, at: d3.add(const Duration(hours: 10, minutes: 30)), prize: 50000, team: true, about: '24-hour product build sprint.'),
-    make(id: 120, name: 'CTF Finals', icon: 'assets/images/cyberquest.png', type: 'competition', category: 'CS-Tech', venue: 'CS Seminar Hall', day: 3, at: d3.add(const Duration(hours: 12, minutes: 0)), prize: 20000, team: true, about: 'Live attack-defense security finale.'),
-    make(id: 121, name: 'Game Forge', icon: 'assets/images/bts.png', type: 'workshop', category: 'Workshops', venue: 'EC Lab 3', day: 3, at: d3.add(const Duration(hours: 13, minutes: 30)), about: 'Build a playable 2D platformer in 2 hours.'),
-    make(id: 122, name: 'Debate Arena', icon: 'assets/images/remap.png', type: 'competition', category: 'Non-Tech', venue: 'Mini Auditorium', day: 3, at: d3.add(const Duration(hours: 15, minutes: 0)), prize: 5000, about: 'Parliamentary style tech policy debate.'),
+    make(id: 120, name: 'CTF Finals', icon: 'assets/images/event_art_teal.jpg', type: 'competition', category: 'CS-Tech', venue: 'CS Seminar Hall', day: 3, at: d3.add(const Duration(hours: 12, minutes: 0)), prize: 20000, team: true, about: 'Live attack-defense security finale.'),
+    make(id: 121, name: 'Game Forge', icon: 'assets/images/event_art_magenta.jpg', type: 'workshop', category: 'Workshops', venue: 'EC Lab 3', day: 3, at: d3.add(const Duration(hours: 13, minutes: 30)), about: 'Build a playable 2D platformer in 2 hours.'),
+    make(id: 122, name: 'Debate Arena', icon: 'assets/images/event_art_coral.jpg', type: 'competition', category: 'Non-Tech', venue: 'Mini Auditorium', day: 3, at: d3.add(const Duration(hours: 15, minutes: 0)), prize: 5000, about: 'Parliamentary style tech policy debate.'),
     make(id: 123, name: 'Keynote X', icon: 'assets/images/multiverse_bg_light.jpg', type: 'talk', category: 'Talks', venue: 'Main Auditorium, MEC', day: 3, at: d3.add(const Duration(hours: 16, minutes: 30)), reg: false, about: 'Closing keynote on future engineering.'),
-    make(id: 124, name: 'Closing Night', icon: 'assets/images/blindinglights.png', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 3, at: d3.add(const Duration(hours: 18, minutes: 30)), reg: false, about: 'Awards, fireworks, and finale concert.'),
+    make(id: 124, name: 'Closing Night', icon: 'assets/images/event_art_emerald.jpg', type: 'proshow', category: 'General', venue: 'Open Air Stage', day: 3, at: d3.add(const Duration(hours: 18, minutes: 30)), reg: false, about: 'Awards, fireworks, and finale concert.'),
   ];
 }

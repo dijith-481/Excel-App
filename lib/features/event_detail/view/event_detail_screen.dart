@@ -24,6 +24,7 @@ import 'package:excelapp2025/features/event_detail/widgets/team_registration_she
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:excelapp2025/features/profile/view/create_acc_screen.dart';
 import 'package:excelapp2025/features/profile/view/profile_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -825,19 +826,30 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           final dynamicHeroHeight =
               (screenH * (1.0 - _sheetExtent) + 56).clamp(heroHeight + 48, screenH);
 
+          const debugMultiverseArt = [
+            'assets/images/event_art_magenta.jpg',
+            'assets/images/event_art_teal.jpg',
+            'assets/images/event_art_coral.jpg',
+            'assets/images/event_art_violet.jpg',
+            'assets/images/event_art_emerald.jpg',
+          ];
+          final displayIcon = kDebugMode
+              ? debugMultiverseArt[widget.eventId.abs() % debugMultiverseArt.length]
+              : widget.icon;
+
           final heroPhoto = Stack(
             fit: StackFit.expand,
             children: [
               const ColoredBox(color: Colors.black),
-              if (widget.icon.startsWith('assets/'))
+              if (displayIcon.startsWith('assets/'))
                 Image.asset(
-                  widget.icon,
+                  displayIcon,
                   fit: BoxFit.cover,
                   cacheWidth: 960,
                 )
-              else if (widget.icon.isNotEmpty)
+              else if (displayIcon.isNotEmpty)
                 CachedImage(
-                  imageUrl: widget.icon,
+                  imageUrl: displayIcon,
                   width: double.infinity,
                   height: double.infinity,
                   fit: BoxFit.cover,

@@ -1,129 +1,50 @@
 {
   "project_info": {
-    "project_number": "602359993946",
-    "project_id": "excel-notification",
-    "storage_bucket": "excel-notification.firebasestorage.app"
+    "project_number": "633360185853",
+    "project_id": "excel-app-4396b",
+    "storage_bucket": "excel-app-4396b.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:602359993946:android:687dc4967a9e16dfce6a63",
-        "android_client_info": {
-          "package_name": "com.example.excelapp2025"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "602359993946-6ch8gnkk9npe6d9ab4h3dqfnlfsiovn6.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.example.excelapp2025",
-            "certificate_hash": "1a9d420f09565be22895889d9ec2ffe265551913"
-          }
-        },
-        {
-          "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCX_91EyrsxB353OxoE5ek1my1pwe8AE2U"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "602359993946-mg5gu6ii548njtq394r823cobphkh6pu.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.example.excel2022"
-              }
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:602359993946:android:7ec9a853f3e92eface6a63",
-        "android_client_info": {
-          "package_name": "com.excelmec.app"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCX_91EyrsxB353OxoE5ek1my1pwe8AE2U"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "602359993946-mg5gu6ii548njtq394r823cobphkh6pu.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.example.excel2022"
-              }
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:602359993946:android:e138f22cdbd10256ce6a63",
+        "mobilesdk_app_id": "1:633360185853:android:d2ba1712a7f11814c74194",
         "android_client_info": {
           "package_name": "org.excelmec"
         }
       },
       "oauth_client": [
         {
-          "client_id": "602359993946-rfdoth1139o41euk8vqr2r0q0j24j4h9.apps.googleusercontent.com",
+          "client_id": "633360185853-lqdmq22dmu36pkou38pmcsdqfn14vqse.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "org.excelmec",
-            "certificate_hash": "97603e2ab2802964d03b675860f7be5ad3462a71"
+            "certificate_hash": "6931381d35deb0df9eac8b2aba26a85d931b13c6"
           }
         },
         {
-          "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
+          "client_id": "633360185853-tnh987djtb9prvj9sbf2vocn1p42l4oc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "org.excelmec",
+            "certificate_hash": "0ae91b081ebb51de13623d4ddbe2487a52dfb4d7"
+          }
+        },
+        {
+          "client_id": "633360185853-3dra6lnuem6go3p7t7ttl4gii4uugdo4.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyCX_91EyrsxB353OxoE5ek1my1pwe8AE2U"
+          "current_key": "AIzaSyCkIVw-gmTCdpo8GOvSZMpBXtAOeH4FnPU"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "602359993946-0odk8k1je9e32khnkhek4bhcvfr7bjlk.apps.googleusercontent.com",
+              "client_id": "633360185853-3dra6lnuem6go3p7t7ttl4gii4uugdo4.apps.googleusercontent.com",
               "client_type": 3
-            },
-            {
-              "client_id": "602359993946-mg5gu6ii548njtq394r823cobphkh6pu.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.example.excel2022"
-              }
             }
           ]
         }

@@ -10,6 +10,7 @@ import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -215,9 +216,19 @@ class _CalendarCardState extends State<CalendarCard>
     }
   }
 
+  static const List<String> _debugMultiverseArt = [
+    'assets/images/event_art_magenta.jpg',
+    'assets/images/event_art_teal.jpg',
+    'assets/images/event_art_coral.jpg',
+    'assets/images/event_art_violet.jpg',
+    'assets/images/event_art_emerald.jpg',
+  ];
+
   Widget _buildCircleThumb() {
     const double size = 50.0;
-    final icon = widget.event.icon;
+    final icon = kDebugMode
+        ? _debugMultiverseArt[widget.event.id.abs() % _debugMultiverseArt.length]
+        : widget.event.icon;
     final image = icon.startsWith('assets/')
         ? Image.asset(
             icon,

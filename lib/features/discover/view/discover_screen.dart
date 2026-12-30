@@ -1242,7 +1242,7 @@ List<EventModel> _debugPreviewExploreEvents() {
     EventModel(
       id: 101,
       name: 'Decode the Die',
-      icon: 'assets/images/bts.png',
+      icon: 'assets/images/event_art_magenta.jpg',
       eventType: 'competition',
       category: 'CS-Tech',
       venue: 'CCF',
@@ -1260,7 +1260,7 @@ List<EventModel> _debugPreviewExploreEvents() {
     EventModel(
       id: 102,
       name: 'CyberQuest',
-      icon: 'assets/images/cyberquest.png',
+      icon: 'assets/images/event_art_teal.jpg',
       eventType: 'event',
       category: 'Workshops',
       venue: 'SDPK',
@@ -1278,7 +1278,7 @@ List<EventModel> _debugPreviewExploreEvents() {
     EventModel(
       id: 103,
       name: 'Headstart 2.0',
-      icon: 'assets/images/remap.png',
+      icon: 'assets/images/event_art_coral.jpg',
       eventType: 'event',
       category: 'General',
       venue: 'MEC',
@@ -1296,7 +1296,7 @@ List<EventModel> _debugPreviewExploreEvents() {
     EventModel(
       id: 104,
       name: 'Remap 2.0',
-      icon: 'assets/images/lol.png',
+      icon: 'assets/images/event_art_violet.jpg',
       eventType: 'event',
       category: 'Talks',
       venue: 'Auditorium',
@@ -1314,7 +1314,7 @@ List<EventModel> _debugPreviewExploreEvents() {
     EventModel(
       id: 105,
       name: 'RoboWars',
-      icon: 'assets/images/blindinglights.png',
+      icon: 'assets/images/event_art_emerald.jpg',
       eventType: 'competition',
       category: 'Gen-Tech',
       venue: 'Amphitheatre',

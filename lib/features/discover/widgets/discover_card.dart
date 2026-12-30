@@ -10,6 +10,7 @@ import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -252,10 +253,20 @@ class _DiscoverCardState extends State<DiscoverCard>
     }
   }
 
+  static const List<String> _debugMultiverseArt = [
+    'assets/images/event_art_magenta.jpg',
+    'assets/images/event_art_teal.jpg',
+    'assets/images/event_art_coral.jpg',
+    'assets/images/event_art_violet.jpg',
+    'assets/images/event_art_emerald.jpg',
+  ];
+
   Widget _buildThumb(Color accent) {
     const double size = 66.0;
     const double innerRadius = 16.0; // concentric: 28 outer - 12 padding = 16
-    final icon = widget.event.icon;
+    final icon = kDebugMode
+        ? _debugMultiverseArt[widget.event.id.abs() % _debugMultiverseArt.length]
+        : widget.event.icon;
     final child = icon.startsWith('assets/')
         ? Image.asset(
             icon,
