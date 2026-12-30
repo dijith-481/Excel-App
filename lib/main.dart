@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
+import 'package:excelapp2025/core/services/device_perf_service.dart';
 import 'package:excelapp2025/core/favorites/favorites_event.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/theme_cubit.dart';
@@ -20,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DevicePerfService.instance.init();
   bool hasSeenOnboarding = false;
   ThemeMode initialThemeMode = ThemeMode.light;
   try {

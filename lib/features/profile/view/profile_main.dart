@@ -1,4 +1,7 @@
 import 'package:excelapp2025/core/favorites/favorites_bloc.dart';
+import 'package:excelapp2025/core/favorites/favorites_state.dart';
+import 'package:excelapp2025/core/services/device_perf_service.dart';
+import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/theme_cubit.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
@@ -430,30 +433,39 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
         .join();
     final hasNetImage = widget.profile.picture.startsWith('http');
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
       width: 78,
       height: 78,
       padding: const EdgeInsets.all(3.5),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF201F26)
-            : Colors.white,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F1F1228),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
+        color: isDark ? const Color(0xFF1E1B2B) : Colors.white,
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.14)
+              : scheme.primary.withValues(alpha: 0.14),
+          width: 0.9,
+        ),
+        boxShadow: DevicePerfService.instance.allowShadows
+            ? const [
+                BoxShadow(
+                  color: Color(0x1F1F1228),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: ClipOval(
         child: hasNetImage
-            ? Image.network(
-                widget.profile.picture,
+            ? CachedImage(
+                imageUrl: widget.profile.picture,
+                width: 72,
+                height: 72,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                    _initialsFallback(scheme, initials),
+                errorWidget: _initialsFallback(scheme, initials),
               )
             : _initialsFallback(scheme, initials),
       ),
@@ -630,30 +642,7 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
     final scheme = context.excelColors;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final favIds = context.watch<FavoritesBloc>().state.favoriteIds;
-    final discoverState = context.watch<DiscoverBloc>().state;
-    final List<EventModel> pool = discoverState is DiscoverLoaded
-        ? discoverState.events
-        : widget.profile.registeredEvents;
-    final likedEvents = pool.where((e) => favIds.contains(e.id)).toList();
-
-    final baseList =
-        _tabIndex == 0 ? widget.profile.registeredEvents : likedEvents;
-    final activeList = _filterEvents(baseList);
-    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
-    final isKeyboardOpen = keyboardBottom > 0;
     final hideProfileCard = _isSearchFocused || _searchQuery.isNotEmpty;
-
-    // Mirror Explore & Schedule: hide bottom dock when keyboard is open on You tab
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final cubit = context.read<IndexCubit>();
-      if (cubit.state.navBarIndex == 3 &&
-          cubit.state.isNavBarVisible == isKeyboardOpen &&
-          (_isSearchFocused || !isKeyboardOpen)) {
-        cubit.setNavBarVisible(!isKeyboardOpen);
-      }
-    });
 
     return BlocSelector<IndexCubit, IndexState, int>(
       selector: (s) => s.navBarIndex,
@@ -661,6 +650,7 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
         canPop: !(navBarIndex == 3 && hideProfileCard),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && navBarIndex == 3 && hideProfileCard) {
+            context.read<IndexCubit>().markBackHandledByChild();
             _searchController.clear();
             _searchFocusNode.unfocus();
             setState(() {
@@ -785,27 +775,38 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                           14,
                         ),
                         child: Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF201F26).withValues(alpha: 0.94)
-                        : Colors.white.withValues(alpha: 0.94),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(
-                      color: (Theme.of(context).brightness == Brightness.dark
-                              ? Colors.white
-                              : Colors.black)
-                          .withValues(alpha: 0.08),
-                      width: 0.8,
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: Theme.of(context).brightness == Brightness.dark
+                          ? [
+                              Color.lerp(
+                                const Color(0xFF282336),
+                                scheme.primary,
+                                0.18,
+                              )!
+                                  .withValues(alpha: 0.78),
+                              const Color(0xFF1A1725).withValues(alpha: 0.86),
+                            ]
+                          : [
+                              Colors.white.withValues(alpha: 0.94),
+                              Color.lerp(
+                                Colors.white,
+                                scheme.primary,
+                                0.06,
+                              )!
+                                  .withValues(alpha: 0.86),
+                            ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1F1228).withValues(alpha: 0.06),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                        spreadRadius: -6,
-                      ),
-                    ],
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white.withValues(alpha: 0.14)
+                          : scheme.primary.withValues(alpha: 0.14),
+                      width: 0.9,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -819,15 +820,16 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                             width: double.infinity,
                             clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(22),
+                              // Concentric with outer 28 radius - 12 padding = 16
+                              borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: Colors.white.withValues(
                                   alpha: Theme.of(context).brightness ==
                                           Brightness.dark
-                                      ? 0.14
-                                      : 0.65,
+                                      ? 0.10
+                                      : 0.24,
                                 ),
-                                width: 0.9,
+                                width: 0.8,
                               ),
                             ),
                             child: Stack(
@@ -839,6 +841,8 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                       ? 'assets/images/multiverse_bg_dark.jpg'
                                       : 'assets/images/multiverse_bg_light.jpg',
                                   fit: BoxFit.cover,
+                                  cacheWidth: 640,
+                                  filterQuality: FilterQuality.low,
                                 ),
                                 DecoratedBox(
                                   decoration: BoxDecoration(
@@ -869,14 +873,15 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                 Positioned(
                                   right: -18,
                                   bottom: -24,
-                                  child: Opacity(
-                                    opacity: 0.22,
-                                    child: Image.asset(
-                                      ExcelAssets.logoWhite,
-                                      width: 112,
-                                      height: 112,
-                                      fit: BoxFit.contain,
-                                    ),
+                                  child: Image.asset(
+                                    ExcelAssets.logoWhite,
+                                    width: 112,
+                                    height: 112,
+                                    fit: BoxFit.contain,
+                                    cacheWidth: 220,
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    colorBlendMode: BlendMode.modulate,
+                                    filterQuality: FilterQuality.low,
                                   ),
                                 ),
                                 Align(
@@ -993,14 +998,22 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
 
                       const SizedBox(height: 16),
 
-                      // 3-column divider stats row matching reference card
+                      // 3-column divider stats row matching card glass aesthetic
                       Container(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
                           color: Theme.of(context).brightness == Brightness.dark
-                              ? const Color(0xFF2A2833)
-                              : const Color(0xFFF6F2FC),
-                          borderRadius: BorderRadius.circular(18),
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : scheme.primary.withValues(alpha: 0.055),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color:
+                                (Theme.of(context).brightness == Brightness.dark
+                                        ? Colors.white
+                                        : scheme.primary)
+                                    .withValues(alpha: 0.10),
+                            width: 0.8,
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -1012,17 +1025,28 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                             Container(
                               width: 1,
                               height: 28,
-                              color: Colors.black.withValues(alpha: 0.08),
+                              color: (Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white
+                                      : Colors.black)
+                                  .withValues(alpha: 0.10),
                             ),
-                            _statColumn(
-                              '${likedEvents.length}',
-                              'liked',
-                              scheme,
+                            BlocSelector<FavoritesBloc, FavoritesState, int>(
+                              selector: (s) => s.favoriteIds.length,
+                              builder: (_, likedCount) => _statColumn(
+                                '$likedCount',
+                                'liked',
+                                scheme,
+                              ),
                             ),
                             Container(
                               width: 1,
                               height: 28,
-                              color: Colors.black.withValues(alpha: 0.08),
+                              color: (Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white
+                                      : Colors.black)
+                                  .withValues(alpha: 0.10),
                             ),
                             _statColumn(
                               '#${widget.profile.id}',
@@ -1074,6 +1098,33 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                       scheme,
                                       maxLines: 2,
                                       showDivider: false,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    ValueListenableBuilder<PerfTier>(
+                                      valueListenable:
+                                          DevicePerfService.instance.tierNotifier,
+                                      builder: (context, tier, _) {
+                                        return SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          dense: true,
+                                          visualDensity: VisualDensity.compact,
+                                          title: Text(
+                                            'Smooth Mode (Low-End)',
+                                            style: ExcelTypography.labelSm(
+                                              color: scheme.onSurface,
+                                            ).copyWith(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          value: tier == PerfTier.lite,
+                                          onChanged: (v) => DevicePerfService
+                                              .instance
+                                              .setManualTier(
+                                                v ? PerfTier.lite : PerfTier.balanced,
+                                              ),
+                                        );
+                                      },
                                     ),
                                     const SizedBox(height: 8),
                                     OutlinedButton.icon(
@@ -1183,20 +1234,22 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                         : Colors.white.withValues(alpha: 0.92),
                     borderRadius: ExcelRadius.pill,
                     border: Border.all(
-                      color: (Theme.of(context).brightness == Brightness.dark
-                              ? Colors.white
-                              : Colors.black)
-                          .withValues(alpha: 0.09),
-                      width: 0.8,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white.withValues(alpha: 0.14)
+                          : scheme.primary.withValues(alpha: 0.14),
+                      width: 0.9,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1F1228).withValues(alpha: 0.04),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                        spreadRadius: -4,
-                      ),
-                    ],
+                    boxShadow: DevicePerfService.instance.allowShadows
+                        ? [
+                            BoxShadow(
+                              color: const Color(0xFF1F1228)
+                                  .withValues(alpha: 0.04),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                              spreadRadius: -4,
+                            ),
+                          ]
+                        : null,
                   ),
                   child: TextField(
                     controller: _searchController,
@@ -1255,48 +1308,25 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
               ),
             ),
 
-            if (activeList.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: bottomPad + 150),
-                  child: Center(
-                    child: _searchQuery.trim().isNotEmpty
-                        ? _emptyState(
-                            icon: HugeIcons.strokeRoundedSearch01,
-                            title: 'No Matching\nEvents',
-                            subtitle:
-                                'Try a different keyword or clear your search.',
-                          )
-                        : (_tabIndex == 0
-                            ? _emptyState(
-                                icon: HugeIcons.strokeRoundedTicket02,
-                                title: 'No Registered\nEvents',
-                                subtitle:
-                                    'Register for events from Explore or Schedule to see them right here.',
-                              )
-                            : _emptyState(
-                                icon: HugeIcons.strokeRoundedFavourite,
-                                title: 'No Liked\nEvents',
-                                subtitle:
-                                    'Swipe left on any event card in Explore or Schedule to save it here.',
-                              )),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  ExcelSpacing.pageMargin,
-                  4,
-                  ExcelSpacing.pageMargin,
-                  bottomPad + 166,
-                ),
-                sliver: SliverList.builder(
-                  itemCount: activeList.length,
-                  itemBuilder: (_, i) => DiscoverCard(event: activeList[i]),
-                ),
+            BlocBuilder<FavoritesBloc, FavoritesState>(
+              builder: (context, favState) => BlocBuilder<DiscoverBloc,
+                  DiscoverState>(
+                builder: (context, discoverState) {
+                  final pool = discoverState is DiscoverLoaded
+                      ? discoverState.events
+                      : widget.profile.registeredEvents;
+                  final likedEvents = pool
+                      .where((e) => favState.favoriteIds.contains(e.id))
+                      .toList();
+                  final baseList = _tabIndex == 0
+                      ? widget.profile.registeredEvents
+                      : likedEvents;
+                  final activeList = _filterEvents(baseList);
+                  return _buildEventsSliver(context, activeList, bottomPad);
+
+                },
               ),
+            ),
           ],
         ),
         ),
@@ -1308,120 +1338,11 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
           isRefreshing: _isPullRefreshing,
         ),
 
-        // Floating swipeable Registered | Liked pill switcher above nav bar only
-        // (expands full width when keyboard is open!)
-        BlocSelector<IndexCubit, IndexState, bool>(
-          selector: (s) => s.isNavBarVisible,
-          builder: (context, isNavBarVisible) {
-            return AnimatedPositioned(
-              duration: Duration(milliseconds: isKeyboardOpen ? 0 : 280),
-              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-              left: 0,
-              right: 0,
-              bottom: isKeyboardOpen
-                  ? keyboardBottom + 8
-                  : (isNavBarVisible
-                      ? bottomPad + ExcelSpacing.md + 58
-                      : bottomPad + ExcelSpacing.md),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 280),
-                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                margin: EdgeInsets.only(
-                  left: ExcelSpacing.pageMargin,
-                  right: (isKeyboardOpen || !isNavBarVisible)
-                      ? ExcelSpacing.pageMargin
-                      : ExcelSpacing.pageMargin + 88.0,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: ExcelRadius.pill,
-                  border: Border.all(
-                    color: Colors.black.withValues(alpha: 0.11),
-                    width: 0.8,
-                  ),
-                ),
-                child: Container(
-                  height: 40,
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    borderRadius: ExcelRadius.pill,
-                    color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF2A2931)
-                            : const Color(0xFFDDD4E2))
-                        .withValues(alpha: 0.92),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: Theme.of(context).brightness == Brightness.dark
-                            ? 0.12
-                            : 0.92,
-                      ),
-                      width: 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.08),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                        spreadRadius: -4,
-                      ),
-                    ],
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final half = constraints.maxWidth / 2;
-                      void selectByX(double dx) {
-                        final idx = dx < half ? 0 : 1;
-                        if (idx != _tabIndex) {
-                          HapticFeedback.selectionClick();
-                          setState(() => _tabIndex = idx);
-                        }
-                      }
-
-                      return GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onHorizontalDragStart: (d) =>
-                            selectByX(d.localPosition.dx),
-                        onHorizontalDragUpdate: (d) =>
-                            selectByX(d.localPosition.dx),
-                        child: Stack(
-                          children: [
-                            AnimatedPositioned(
-                              duration: const Duration(milliseconds: 260),
-                              curve: ExcelMotion.easeOut,
-                              left: _tabIndex * half,
-                              top: 0,
-                              bottom: 0,
-                              width: half,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: scheme.primary,
-                                  borderRadius: ExcelRadius.pill,
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                _segmentButton(
-                                  label: 'Registered',
-                                  index: 0,
-                                  icon: HugeIcons.strokeRoundedCheckmarkCircle02,
-                                ),
-                                _segmentButton(
-                                  label: 'Liked',
-                                  index: 1,
-                                  icon: HugeIcons.strokeRoundedFavourite,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            );
-          },
+        _ProfileFloatingSwitcher(
+          bottomPad: bottomPad,
+          isSearchFocused: _isSearchFocused,
+          tabIndex: _tabIndex,
+          onTabSelected: (i) => setState(() => _tabIndex = i),
         ),
       ],
     ),
@@ -1430,35 +1351,237 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
     );
   }
 
-  Widget _segmentButton({
+
+  Widget _buildEventsSliver(
+    BuildContext context,
+    List<EventModel> activeList,
+    double bottomPad,
+  ) {
+    if (activeList.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottomPad + 150),
+          child: Center(
+            child: _searchQuery.trim().isNotEmpty
+                ? _emptyState(
+                    icon: HugeIcons.strokeRoundedSearch01,
+                    title: 'No Matching\nEvents',
+                    subtitle: 'Try a different keyword or clear your search.',
+                  )
+                : (_tabIndex == 0
+                    ? _emptyState(
+                        icon: HugeIcons.strokeRoundedTicket02,
+                        title: 'No Registered\nEvents',
+                        subtitle:
+                            'Register for events from Explore or Schedule to see them right here.',
+                      )
+                    : _emptyState(
+                        icon: HugeIcons.strokeRoundedFavourite,
+                        title: 'No Liked\nEvents',
+                        subtitle:
+                            'Swipe left on any event card in Explore or Schedule to save it here.',
+                      )),
+          ),
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        ExcelSpacing.pageMargin,
+        4,
+        ExcelSpacing.pageMargin,
+        bottomPad + 166,
+      ),
+      sliver: SliverList.builder(
+        itemCount: activeList.length,
+        itemBuilder: (_, i) => DiscoverCard(event: activeList[i]),
+      ),
+    );
+  }
+}
+
+/// Isolated keyboard-inset + nav-bar sync for the You tab: only this small
+/// widget rebuilds on every IME slide frame, never BasicProfileDetails.
+class _ProfileFloatingSwitcher extends StatelessWidget {
+  final double bottomPad;
+  final bool isSearchFocused;
+  final int tabIndex;
+  final ValueChanged<int> onTabSelected;
+
+  const _ProfileFloatingSwitcher({
+    required this.bottomPad,
+    required this.isSearchFocused,
+    required this.tabIndex,
+    required this.onTabSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final isKeyboardOpen = keyboardBottom > 0;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      final cubit = context.read<IndexCubit>();
+      if (cubit.state.navBarIndex == 3 &&
+          cubit.state.isNavBarVisible == isKeyboardOpen &&
+          (isSearchFocused || !isKeyboardOpen)) {
+        cubit.setNavBarVisible(!isKeyboardOpen);
+      }
+    });
+
+    void selectByX(double dx, double width) {
+      final idx = dx < width / 2 ? 0 : 1;
+      if (idx != tabIndex) {
+        HapticFeedback.selectionClick();
+        onTabSelected(idx);
+      }
+    }
+
+    return BlocSelector<IndexCubit, IndexState, bool>(
+      selector: (s) => s.isNavBarVisible,
+      builder: (context, isNavBarVisible) {
+        return AnimatedPositioned(
+          duration: Duration(milliseconds: isKeyboardOpen ? 0 : 280),
+          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+          left: 0,
+          right: 0,
+          bottom: isKeyboardOpen
+              ? keyboardBottom + 8
+              : (isNavBarVisible
+                  ? bottomPad + ExcelSpacing.md + 58
+                  : bottomPad + ExcelSpacing.md),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 280),
+            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            margin: EdgeInsets.only(
+              left: ExcelSpacing.pageMargin,
+              right: (isKeyboardOpen || !isNavBarVisible)
+                  ? ExcelSpacing.pageMargin
+                  : ExcelSpacing.pageMargin + 88.0,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: ExcelRadius.pill,
+              border: Border.all(
+                color: Colors.black.withValues(alpha: 0.11),
+                width: 0.8,
+              ),
+            ),
+            child: Container(
+              height: 40,
+              width: double.infinity,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                borderRadius: ExcelRadius.pill,
+                color: (Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF2A2931)
+                        : const Color(0xFFDDD4E2))
+                    .withValues(alpha: 0.92),
+                border: Border.all(
+                  color: Colors.white.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.12
+                        : 0.92,
+                  ),
+                  width: 1.0,
+                ),
+                boxShadow: DevicePerfService.instance.allowShadows
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                          spreadRadius: -4,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final half = constraints.maxWidth / 2;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragStart: (d) => selectByX(d.localPosition.dx, half * 2),
+                    onHorizontalDragUpdate: (d) => selectByX(d.localPosition.dx, half * 2),
+                    child: Stack(
+                      children: [
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 260),
+                          curve: ExcelMotion.easeOut,
+                          left: tabIndex * half,
+                          top: 0,
+                          bottom: 0,
+                          width: half,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: scheme.primary,
+                              borderRadius: ExcelRadius.pill,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            _switchSegment(
+                              context: context,
+                              label: 'Registered',
+                              index: 0,
+                              icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                              tabIndex: tabIndex,
+                              onTap: onTabSelected,
+                            ),
+                            _switchSegment(
+                              context: context,
+                              label: 'Liked',
+                              index: 1,
+                              icon: HugeIcons.strokeRoundedFavourite,
+                              tabIndex: tabIndex,
+                              onTap: onTabSelected,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _switchSegment({
+    required BuildContext context,
     required String label,
     required int index,
     required List<List<dynamic>> icon,
+    required int tabIndex,
+    required ValueChanged<int> onTap,
   }) {
-    final active = _tabIndex == index;
+    final active = tabIndex == index;
     final fg = active ? Colors.white : context.excelColors.onSurface;
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
-          setState(() => _tabIndex = index);
+          onTap(index);
         },
         child: Center(
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              HugeIcon(
-                icon: icon,
-                size: 14,
-                color: fg,
-                strokeWidth: active ? 2.4 : 1.7,
-              ),
+              HugeIcon(icon: icon, color: fg, size: 15, strokeWidth: 2),
               const SizedBox(width: 5),
               Text(
                 label,
-                style: ExcelTypography.labelSm(color: fg)
-                    .copyWith(fontSize: 12.5, fontWeight: FontWeight.w700),
+                style: ExcelTypography.labelSm(color: fg).copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),

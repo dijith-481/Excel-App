@@ -2,6 +2,7 @@ import 'package:dropdown_search/dropdown_search.dart';
 import 'package:excelapp2025/core/api/routes/api_routes.dart';
 import 'package:excelapp2025/core/api/services/api_service.dart';
 import 'package:excelapp2025/core/api/services/auth_service.dart';
+import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
@@ -542,8 +543,11 @@ class _CreateAccScreenState extends State<CreateAccScreen> {
                                         ),
                                         child: ClipOval(
                                           child: hasPic
-                                              ? Image.network(
-                                                  state.profileModel.picture,
+                                              ? CachedImage(
+                                                  imageUrl:
+                                                      state.profileModel.picture,
+                                                  width: 112,
+                                                  height: 112,
                                                   fit: BoxFit.cover,
                                                 )
                                               : Container(

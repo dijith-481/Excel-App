@@ -1,3 +1,4 @@
+import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
@@ -53,11 +54,13 @@ void showProfileQrDialog(BuildContext context, String data, String name) {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(24),
               ),
-              child: QrImageView(
-                data: data,
-                version: QrVersions.auto,
-                size: 210,
-                backgroundColor: Colors.white,
+              child: RepaintBoundary(
+                child: QrImageView(
+                  data: data,
+                  version: QrVersions.auto,
+                  size: 210,
+                  backgroundColor: Colors.white,
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -235,10 +238,17 @@ class _ShowProfileViewState extends State<ShowProfileView> {
                           ],
                         ),
                       ),
-                      child: CircleAvatar(
-                        radius: 56,
-                        backgroundColor: scheme.surface,
-                        backgroundImage: NetworkImage(profile.picture),
+                      child: ClipOval(
+                        child: CachedImage(
+                          imageUrl: profile.picture,
+                          width: 112,
+                          height: 112,
+                          fit: BoxFit.cover,
+                          placeholder: ColoredBox(
+                            color: scheme.surface,
+                            child: SizedBox(width: 112, height: 112),
+                          ),
+                        ),
                       ),
                     ),
                   ),

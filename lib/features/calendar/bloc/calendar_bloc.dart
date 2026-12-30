@@ -6,7 +6,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
   final CalendarRepo calendarRepo;
-  List<CalendarEventModel> _allEvents = [];
+  List<CalendarEventModel> _allEvents = const [];
+  Map<DateTime, List<CalendarEventModel>> _groupedByDate = const {};
+  List<DateTime> _availableDates = const [];
 
   CalendarBloc({required this.calendarRepo}) : super(CalendarInitial()) {
     on<LoadCalendarEventsEvent>(_onLoadCalendarEvents);
@@ -14,50 +16,69 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
     on<SelectDateEvent>(_onSelectDate);
   }
 
+  void _indexEvents(List<CalendarEventModel> raw) {
+    final sorted = List<CalendarEventModel>.from(raw)
+      ..sort((a, b) => a.datetime.compareTo(b.datetime));
+
+    final map = <DateTime, List<CalendarEventModel>>{};
+    for (final e in sorted) {
+      final local = e.datetime.toLocal();
+      final dayKey = DateTime(local.year, local.month, local.day);
+      (map[dayKey] ??= <CalendarEventModel>[]).add(e);
+    }
+
+    final dates = map.keys.toList()..sort();
+    _allEvents = List<CalendarEventModel>.unmodifiable(sorted);
+    _groupedByDate = map.map(
+      (k, v) => MapEntry(k, List<CalendarEventModel>.unmodifiable(v)),
+    );
+    _availableDates = List<DateTime>.unmodifiable(dates);
+  }
+
+  CalendarLoaded _buildLoadedState(DateTime selectedDate) {
+    final dayKey =
+        DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    return CalendarLoaded(
+      events: _groupedByDate[dayKey] ?? const [],
+      allEvents: _allEvents,
+      eventsByDate: _groupedByDate,
+      selectedDate: dayKey,
+      availableDates: _availableDates,
+    );
+  }
+
   Future<void> _onLoadCalendarEvents(
     LoadCalendarEventsEvent event,
     Emitter<CalendarState> emit,
   ) async {
-    // 1. Stale-while-revalidate: emit cached schedule INSTANTLY (no spinner flash!)
     final cached = await calendarRepo.getCachedEvents();
     final hasCache = cached != null && cached.isNotEmpty;
     if (hasCache) {
-      _allEvents = cached;
-      final availableDates = _getAvailableDates();
-      final initialDate = availableDates.isNotEmpty
-          ? availableDates.first
+      _indexEvents(cached);
+      final initialDate = _availableDates.isNotEmpty
+          ? _availableDates.first
           : DateTime.now();
-      emit(
-        CalendarLoaded(
-          events: _filterEventsByDate(initialDate),
-          selectedDate: initialDate,
-          availableDates: availableDates,
-        ),
-      );
+      emit(_buildLoadedState(initialDate));
       if (!calendarRepo.isCacheStale()) return;
     } else {
       emit(CalendarLoading());
     }
 
-    // 2. Silently revalidate from network in the background
     try {
-      _allEvents = await calendarRepo.fetchAllEvents();
-      final availableDates = _getAvailableDates();
-      final selectedDate = (state is CalendarLoaded)
+      final fresh = await calendarRepo.fetchAllEvents();
+      _indexEvents(fresh);
+      final currentSelected = state is CalendarLoaded
           ? (state as CalendarLoaded).selectedDate
-          : (availableDates.isNotEmpty ? availableDates.first : DateTime.now());
-      final initialDate = availableDates.contains(selectedDate)
-          ? selectedDate
-          : (availableDates.isNotEmpty ? availableDates.first : selectedDate);
-      emit(
-        CalendarLoaded(
-          events: _filterEventsByDate(initialDate),
-          selectedDate: initialDate,
-          availableDates: availableDates,
-        ),
-      );
+          : (_availableDates.isNotEmpty
+              ? _availableDates.first
+              : DateTime.now());
+      final resolvedDate = _availableDates.contains(currentSelected)
+          ? currentSelected
+          : (_availableDates.isNotEmpty
+              ? _availableDates.first
+              : currentSelected);
+      emit(_buildLoadedState(resolvedDate));
     } catch (_) {
-      // Keep showing stale cached schedule when offline!
       if (!hasCache) {
         emit(
           CalendarError(
@@ -74,21 +95,19 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
     Emitter<CalendarState> emit,
   ) async {
     try {
-      _allEvents = await calendarRepo.fetchAllEvents();
-      final availableDates = _getAvailableDates();
-      final selectedDate = (state is CalendarLoaded)
+      final fresh = await calendarRepo.fetchAllEvents();
+      _indexEvents(fresh);
+      final currentSelected = state is CalendarLoaded
           ? (state as CalendarLoaded).selectedDate
-          : (availableDates.isNotEmpty ? availableDates.first : DateTime.now());
-      final resolvedDate = availableDates.contains(selectedDate)
-          ? selectedDate
-          : (availableDates.isNotEmpty ? availableDates.first : selectedDate);
-      emit(
-        CalendarLoaded(
-          events: _filterEventsByDate(resolvedDate),
-          selectedDate: resolvedDate,
-          availableDates: availableDates,
-        ),
-      );
+          : (_availableDates.isNotEmpty
+              ? _availableDates.first
+              : DateTime.now());
+      final resolvedDate = _availableDates.contains(currentSelected)
+          ? currentSelected
+          : (_availableDates.isNotEmpty
+              ? _availableDates.first
+              : currentSelected);
+      emit(_buildLoadedState(resolvedDate));
     } catch (_) {
       if (state is! CalendarLoaded) {
         emit(
@@ -103,39 +122,7 @@ class CalendarBloc extends Bloc<CalendarEvent, CalendarState> {
 
   void _onSelectDate(SelectDateEvent event, Emitter<CalendarState> emit) {
     if (state is CalendarLoaded) {
-      final currentState = state as CalendarLoaded;
-      final events = _filterEventsByDate(event.date);
-      emit(
-        CalendarLoaded(
-          events: events,
-          selectedDate: event.date,
-          availableDates: currentState.availableDates,
-        ),
-      );
+      emit(_buildLoadedState(event.date));
     }
-  }
-
-  List<CalendarEventModel> _filterEventsByDate(DateTime date) {
-    final selectedDateOnly = DateTime(date.year, date.month, date.day);
-    final eventsForDate = _allEvents.where((event) {
-      final eventDateOnly = DateTime(
-        event.datetime.year,
-        event.datetime.month,
-        event.datetime.day,
-      );
-      return eventDateOnly.isAtSameMomentAs(selectedDateOnly);
-    }).toList();
-
-    eventsForDate.sort((a, b) => a.datetime.compareTo(b.datetime));
-    return eventsForDate;
-  }
-
-  List<DateTime> _getAvailableDates() {
-    final dates = _allEvents
-        .map((e) => DateTime(e.datetime.year, e.datetime.month, e.datetime.day))
-        .toSet()
-        .toList();
-    dates.sort();
-    return dates;
   }
 }

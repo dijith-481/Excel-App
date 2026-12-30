@@ -1,8 +1,7 @@
-import 'dart:ui';
-
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/frosted_glass.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -83,30 +82,21 @@ class _EventQrCardState extends State<_EventQrCard> {
     final scheme = context.excelColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return ClipRRect(
+    return FrostedGlassContainer(
       borderRadius: BorderRadius.circular(30),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(30),
-            color: (isDark ? const Color(0xFF1D1B26) : Colors.white)
-                .withValues(alpha: isDark ? 0.86 : 0.92),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: isDark ? 0.14 : 0.88),
-              width: 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
-                blurRadius: 32,
-                offset: const Offset(0, 14),
-                spreadRadius: -6,
-              ),
-            ],
-          ),
-          child: Column(
+      padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+      color: (isDark ? const Color(0xFF1D1B26) : Colors.white)
+          .withValues(alpha: isDark ? 0.86 : 0.92),
+      borderColor: Colors.white.withValues(alpha: isDark ? 0.14 : 0.88),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
+          blurRadius: 32,
+          offset: const Offset(0, 14),
+          spreadRadius: -6,
+        ),
+      ],
+      child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
@@ -171,17 +161,19 @@ class _EventQrCardState extends State<_EventQrCard> {
                     ),
                   ],
                 ),
-                child: QrImageView(
-                  data: widget.url,
-                  version: QrVersions.auto,
-                  size: 196,
-                  eyeStyle: QrEyeStyle(
-                    eyeShape: QrEyeShape.circle,
-                    color: widget.accent,
-                  ),
-                  dataModuleStyle: const QrDataModuleStyle(
-                    dataModuleShape: QrDataModuleShape.circle,
-                    color: Color(0xFF14121A),
+                child: RepaintBoundary(
+                  child: QrImageView(
+                    data: widget.url,
+                    version: QrVersions.auto,
+                    size: 196,
+                    eyeStyle: QrEyeStyle(
+                      eyeShape: QrEyeShape.circle,
+                      color: widget.accent,
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.circle,
+                      color: Color(0xFF14121A),
+                    ),
                   ),
                 ),
               ),
@@ -249,8 +241,6 @@ class _EventQrCardState extends State<_EventQrCard> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }

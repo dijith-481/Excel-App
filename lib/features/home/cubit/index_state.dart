@@ -5,6 +5,7 @@ class IndexState {
   int navBarIndex;
   bool isNavBarVisible;
   bool isReelsMode;
+  bool isHomeSubPage;
   int exploreSearchFocusTick;
   int homeResetTick;
 
@@ -13,6 +14,7 @@ class IndexState {
     required this.navBarIndex,
     this.isNavBarVisible = true,
     this.isReelsMode = false,
+    this.isHomeSubPage = false,
     this.exploreSearchFocusTick = 0,
     this.homeResetTick = 0,
   });

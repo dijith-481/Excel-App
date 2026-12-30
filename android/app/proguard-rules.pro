@@ -14,6 +14,8 @@
 -dontwarn com.google.android.gms.**
 -keep class com.google.android.gms.auth.** { *; }
 -keep class com.google.android.gms.common.** { *; }
+-dontwarn androidx.credentials.**
+-keep class androidx.credentials.** { *; }
 
 # Media3 / ExoPlayer (video_player)
 -dontwarn androidx.media3.**

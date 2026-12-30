@@ -123,7 +123,7 @@ abstract final class ExcelRadius {
 /// Frosted & fluted glass parameters.
 abstract final class ExcelGlass {
   /// Standard blur sigma for cards and navigation dock.
-  static const double blurSigma = 28;
+  static const double blurSigma = 10;
 
   /// Soft blur sigma for ambient background emblems behind frosted glass.
   static const double ambientBlurSigma = 22;

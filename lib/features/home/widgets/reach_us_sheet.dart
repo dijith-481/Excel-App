@@ -1,3 +1,4 @@
+import 'package:excelapp2025/core/services/device_perf_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
@@ -71,14 +72,16 @@ Widget reachUsModal(BuildContext context) {
         Container(
           decoration: BoxDecoration(
             borderRadius: ExcelRadius.xlAll,
-            boxShadow: [
-              BoxShadow(
-                color: surfaces.ambientShadow,
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-                spreadRadius: -4,
-              ),
-            ],
+            boxShadow: DevicePerfService.instance.allowShadows
+                ? [
+                    BoxShadow(
+                      color: surfaces.ambientShadow,
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                      spreadRadius: -4,
+                    ),
+                  ]
+                : null,
           ),
           child: ClipRRect(
             borderRadius: ExcelRadius.xlAll,
@@ -89,6 +92,8 @@ Widget reachUsModal(BuildContext context) {
                   child: Image.asset(
                     'assets/images/MapsicleMap.png',
                     fit: BoxFit.cover,
+                    cacheWidth: 720,
+                    filterQuality: FilterQuality.low,
                   ),
                 ),
                 Positioned(

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/features/home/widgets/developer_credits_sheet.dart';
@@ -18,7 +19,7 @@ Future<void> showExcelLegacyOverlay(
 }) {
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
-      opaque: false,
+      opaque: true,
       barrierDismissible: false,
       transitionDuration: const Duration(milliseconds: 620),
       reverseTransitionDuration: const Duration(milliseconds: 440),
@@ -112,7 +113,7 @@ const List<_LogoEntry> _legacyLogos = [
 class _Legacy2026ColorMark extends StatelessWidget {
   final double size;
 
-  const _Legacy2026ColorMark({super.key, required this.size});
+  const _Legacy2026ColorMark({required this.size});
 
   @override
   Widget build(BuildContext context) {
@@ -228,30 +229,39 @@ class _ExcelLegacyOverlayScreenState extends State<_ExcelLegacyOverlayScreen>
     return PredictiveBackWrapper(
       onBack: () => Navigator.of(context).pop(),
       child: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: const Color(0xFF6B0A32),
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: _replayFlow,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Fullscreen red frosted-blur glass layer over the live app underneath
-            BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xD9C81D5E),
-                      Color(0xE09C1449),
-                      Color(0xEB6B0A32),
-                    ],
-                    stops: [0.0, 0.52, 1.0],
+            // Pre-baked blurred Multiverse texture + exact original red glass gradient
+            // (zero live 34-sigma BackdropFilter on every frame!)
+            Stack(
+              fit: StackFit.expand,
+              children: [
+                const RepaintBoundary(
+                  child: ExcelAmbientBackground(
+                    usePreblurred: true,
+                    child: SizedBox.expand(),
                   ),
                 ),
-              ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xD9C81D5E),
+                        Color(0xE09C1449),
+                        Color(0xEB6B0A32),
+                      ],
+                      stops: [0.0, 0.52, 1.0],
+                    ),
+                  ),
+                ),
+              ],
             ),
 
             // Main content fades away calmly when Credits opens on top

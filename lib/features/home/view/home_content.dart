@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:excelapp2025/core/services/device_perf_service.dart';
+import 'package:excelapp2025/core/services/event_logo_service.dart';
 import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
@@ -457,9 +459,20 @@ List<_HighlightClip> _buildBoostedVideoShuffle(
       ...rankPool(uncachedWatched),
     ];
   }
+
+  // Show up to 2 cached unwatched reels first for instant 0ms startup,
+  // then surface newly uploaded / uncached unwatched reels immediately so
+  // fresh R2 drops are never buried behind a long backlog of cached videos.
+  final rankedCachedUnwatched = rankPool(cachedUnwatched);
+  final rankedUncachedUnwatched = rankPool(uncachedUnwatched);
+  const int leadingCached = 2;
+  final headCached = rankedCachedUnwatched.take(leadingCached).toList();
+  final tailCached = rankedCachedUnwatched.skip(leadingCached).toList();
+
   return [
-    ...rankPool(cachedUnwatched),
-    ...rankPool(uncachedUnwatched),
+    ...headCached,
+    ...rankedUncachedUnwatched,
+    ...tailCached,
     ...rankPool(cachedWatched),
     ...rankPool(uncachedWatched),
   ];
@@ -479,15 +492,10 @@ List<_HighlightClip> _highlightClips = _buildShuffledReelsFeed();
 /// cached permanently on-device via `CachedImage`.
 class _ReelMediaImage extends StatelessWidget {
   final String source;
-  final double? width;
-  final double? height;
   final int cacheWidth;
 
   const _ReelMediaImage({
-    super.key,
     required this.source,
-    this.width,
-    this.height,
     this.cacheWidth = 960,
   });
 
@@ -496,8 +504,6 @@ class _ReelMediaImage extends StatelessWidget {
     if (source.startsWith('http')) {
       return CachedImage(
         imageUrl: source,
-        width: width,
-        height: height,
         fit: BoxFit.cover,
         borderRadius: BorderRadius.zero,
       );
@@ -505,8 +511,6 @@ class _ReelMediaImage extends StatelessWidget {
     return Image.asset(
       source,
       fit: BoxFit.cover,
-      width: width,
-      height: height,
       cacheWidth: cacheWidth,
       gaplessPlayback: true,
     );
@@ -580,6 +584,9 @@ class _Excel2026Mark extends StatelessWidget {
             child: Image.asset(
               ExcelAssets.logoLockup,
               fit: BoxFit.contain,
+              cacheWidth: 420,
+              filterQuality: FilterQuality.low,
+              gaplessPlayback: true,
             ),
           ),
         ),
@@ -787,7 +794,9 @@ class _HomeContentState extends State<HomeContent>
   }
 
   void _onPageScroll() {
-    final page = _pageController.page ?? 0.0;
+    final rawPage = _pageController.page ?? 0.0;
+    if (!rawPage.isFinite) return;
+    final page = rawPage;
     if ((page - _pageOffset).abs() > 0.002) {
       setState(() => _pageOffset = page);
     }
@@ -893,7 +902,6 @@ class _HomeContentState extends State<HomeContent>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final surfaces = context.excelSurfaces;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final screenW = MediaQuery.sizeOf(context).width;
@@ -910,23 +918,40 @@ class _HomeContentState extends State<HomeContent>
     final dock = Curves.easeInOutCubic.transform((_pageOffset - 1.0).clamp(0.0, 1.0));
 
     // Shared responsive hero dimensions so hero & card stay locked in exact lockstep
-    final expandedLogoSize = (screenW * 0.36).clamp(132.0, 168.0);
-    final expandedTitleSize = (screenW * 0.165).clamp(58.0, 74.0);
-    final taglineSize = (screenW * 0.033).clamp(12.0, 15.0);
+    // across every screen ratio, including very compact devices.
+    final compact = screenH < 680 || screenW < 320;
+    final tight = screenH < 440;
+    final heroScale = tight ? (screenH / 440).clamp(0.62, 1.0) : 1.0;
+    final expandedLogoSize =
+        (screenW * 0.36).clamp(compact ? 88.0 : 132.0, 168.0) * heroScale;
+    final expandedTitleSize =
+        (screenW * 0.165).clamp(compact ? 36.0 : 58.0, 74.0) * heroScale;
+    final taglineSize = (screenW * 0.033).clamp(compact ? 9.5 : 12.0, 15.0) *
+        heroScale.clamp(0.8, 1.0);
     final heroBlockHeight =
         expandedLogoSize + 10 + expandedTitleSize + 8 + (taglineSize * 1.35);
     // True visual height on Page 0 accounts for the taller `scaleY: 1.24` title
-    final page0HeroHeight =
-        expandedLogoSize + 10 + (expandedTitleSize * 1.24) + 10 + (taglineSize * 1.35);
+    final page0HeroHeight = expandedLogoSize +
+        10 +
+        (expandedTitleSize * 1.24) +
+        10 +
+        (taglineSize * 1.35);
 
     // Page 0: center the logo + title + tagline EXACTLY in the available space
     // between the bottom of the Stories row and the top of the Reel card peek.
-    final storiesBottom = topPad + 64 + 88;
-    final cardRestTop = screenH - bottomPad - 216.0;
+    final storiesBottom = topPad + (tight ? 44.0 : 64.0) +
+        (tight ? 56.0 : compact ? 68.0 : 88.0);
+    final cardRestTop =
+        screenH - bottomPad - (tight ? 128.0 : compact ? 168.0 : 216.0);
     final availableSpace = cardRestTop - storiesBottom;
-    final centerLogoTop =
-        (storiesBottom + (availableSpace - page0HeroHeight) / 2)
-            .clamp(storiesBottom + 8.0, cardRestTop - page0HeroHeight - 16.0);
+    // Never pass inverted lower/upper bounds to clamp() (throws on tiny screens
+    // and blanks the entire widget tree, including the other tabs).
+    final minLogoTop = storiesBottom + 8.0;
+    final maxLogoTop = cardRestTop - page0HeroHeight - 16.0;
+    final centerLogoTop = maxLogoTop >= minLogoTop
+        ? (storiesBottom + (availableSpace - page0HeroHeight) / 2)
+            .clamp(minLogoTop, maxLogoTop)
+        : storiesBottom + 4.0;
     // Page 1: top resting position right beneath the 3 action buttons
     final topRestLogoTop = topPad + 54;
 
@@ -1220,278 +1245,6 @@ class _HomeContentState extends State<HomeContent>
   }
 }
 
-class _MorphingHomeReelCardBody extends StatelessWidget {
-  final _HighlightClip clip;
-  final double t;
-  final double cardFull;
-  final double topPad;
-  final double bottomPad;
-  final double screenW;
-  final double screenH;
-  final Color shadowColor;
-  final VoidCallback onTap;
-
-  const _MorphingHomeReelCardBody({
-    required this.clip,
-    required this.t,
-    required this.cardFull,
-    required this.topPad,
-    required this.bottomPad,
-    required this.screenW,
-    required this.screenH,
-    required this.shadowColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = lerpDouble(ExcelRadius.xl, 0.0, t)!;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // CRITICAL: The entire visual card (shadow, clip, photo, scrim, category pill,
-        // title, subtitle, Swipe up pill) is wrapped in IgnorePointer so vertical drags
-        // anywhere on the card ALWAYS pass straight through to the PageView underneath!
-        IgnorePointer(
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              boxShadow: t < 0.95
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.10 * (1 - t)),
-                        blurRadius: 18 * (1 - t),
-                        offset: Offset(0, 6 * (1 - t)),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(radius),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 550),
-                    child: _ReelMediaImage(
-                      key: ValueKey(clip.image),
-                      source: clip.image,
-                      width: screenW,
-                      height: screenH,
-                      cacheWidth: 960,
-                    ),
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xEC0E0D14),
-                          Color(0xBF0E0D14),
-                          Color(0x4D0E0D14),
-                          Colors.transparent,
-                          Color(0xCC0E0D14),
-                        ],
-                        stops: [0.0, 0.28, 0.48, 0.68, 1.0],
-                      ),
-                    ),
-                  ),
-                  // Top event pill + title + 2-line description.
-                  // Title & description stay hidden on the tiny Page 0 peek (so nothing overlaps!)
-                  // and fade in cleanly as the card rises to full size on Page 1, then fade out
-                  // before the bottom Reel caption takes over on Page 2.
-                  if (t < 0.55)
-                    Positioned(
-                      left: ExcelSpacing.md + 4,
-                      right: ExcelSpacing.md + 4,
-                      top: ExcelSpacing.md + 4,
-                      child: Opacity(
-                        opacity: (1.0 - (t / 0.48)).clamp(0.0, 1.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.68),
-                                borderRadius: ExcelRadius.pill,
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.24),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                clip.category,
-                                style: ExcelTypography.labelSm(
-                                  color: Colors.white,
-                                ).copyWith(fontSize: 11),
-                              ),
-                            ),
-                            if (cardFull > 0.35 && !clip.is2025) ...[
-                              const SizedBox(height: 10),
-                              Opacity(
-                                opacity: ((cardFull - 0.35) / 0.50).clamp(0.0, 1.0),
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 280),
-                                  child: Align(
-                                    key: ValueKey('badge-${clip.image}'),
-                                    alignment: Alignment.centerLeft,
-                                    child: _ReelBadgeTag(
-                                      label: clip.group == 'launch'
-                                          ? 'logo-launch'
-                                          : '2026',
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  // Bottom Reel caption (matches `_FullscreenReelSlide` pixel-for-pixel so
-                  // the handoff at page 2.0 has ZERO jump from top to bottom!)
-                  if (t > 0.40)
-                    Positioned(
-                      left: ExcelSpacing.lg,
-                      right: ExcelSpacing.md,
-                      bottom: bottomPad + ExcelSpacing.xl + 12,
-                      child: Opacity(
-                        opacity: ((t - 0.40) / 0.50).clamp(0.0, 1.0),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: !clip.is2025
-                                  ? Align(
-                                      alignment: Alignment.bottomLeft,
-                                      child: _ReelBadgeTag(
-                                        label: clip.group == 'launch'
-                                            ? 'logo-launch'
-                                            : '2026',
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                            const SizedBox(width: ExcelSpacing.md),
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.black.withValues(alpha: 0.62),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.24),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.favorite_border_rounded,
-                                  color: Colors.white,
-                                  size: 26,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  // Bottom swipe-up hint pill
-                  if (t < 0.85)
-                    Positioned(
-                      left: ExcelSpacing.md + 4,
-                      bottom: ExcelSpacing.md + 4,
-                      child: Opacity(
-                        opacity: (1.0 - t / 0.85).clamp(0.0, 1.0),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.68),
-                            borderRadius: ExcelRadius.pill,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.24),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.keyboard_arrow_up_rounded,
-                                color: Colors.white,
-                                size: 15,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Swipe up',
-                                style: ExcelTypography.labelSm(
-                                  color: Colors.white,
-                                ).copyWith(fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        // ONLY the bottom-right `Play` pill accepts taps; everything else passes straight through!
-        if (t < 0.85)
-          Positioned(
-            right: ExcelSpacing.md + 4,
-            bottom: ExcelSpacing.md + 4,
-            child: Opacity(
-              opacity: (1.0 - t / 0.85).clamp(0.0, 1.0),
-              child: GestureDetector(
-                onTap: onTap,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: ExcelRadius.pill,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Color(0xFF1C1B22),
-                        size: 16,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Play',
-                        style: ExcelTypography.labelMd(
-                          color: const Color(0xFF1C1B22),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _HomeHeroOverlay extends StatelessWidget {
   final double entrance;
   final double moveUp;
@@ -1625,6 +1378,22 @@ class _HomeHeroOverlay extends StatelessWidget {
       dock,
     )!;
 
+    // Width-aware fit: keep the dramatic variable-font morph on every screen
+    // ratio, but never let "EXCEL 2026" clip on narrow / small devices.
+    final titleAvailableW = (screenW - titleLeftPad -
+            (dock > 0.01 ? 8.0 : 16.0))
+        .clamp((120.0).clamp(0.0, screenW), screenW);
+    final titlePainter = TextPainter(
+      text: TextSpan(text: 'EXCEL 2026', style: titleStyle),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: double.infinity);
+    final titleNaturalW = titlePainter.width;
+    titlePainter.dispose();
+    final titleFitX = titleNaturalW > 0
+        ? (titleAvailableW / titleNaturalW).clamp(0.35, 1.0)
+        : 1.0;
+
     // Tagline moves up with the hero in Phase 1, staying cleanly below the taller
     // scaled title, then fades out smoothly in Phase 2.
     final taglineTop =
@@ -1690,9 +1459,12 @@ class _HomeHeroOverlay extends StatelessWidget {
           top: topPadding + 10 - (1.0 - actionsIn) * 12.0,
           child: Opacity(
             opacity: actionsIn,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+            child: Transform.scale(
+              scale: screenW < 300 ? 0.78 : 1.0,
+              alignment: Alignment.topRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                 if (dock < 0.55)
                   IgnorePointer(
                     ignoring: dock > 0.30,
@@ -1743,7 +1515,8 @@ class _HomeHeroOverlay extends StatelessWidget {
                   showBadge: false,
                   onTap: onNotifications,
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1800,9 +1573,13 @@ class _HomeHeroOverlay extends StatelessWidget {
               child: Align(
                 alignment: titleAlignment,
                 child: Transform.scale(
-                  scaleX: 1.0,
+                  scaleX: titleFitX,
                   scaleY: titleScaleY,
-                  alignment: Alignment.topCenter,
+                  alignment: Alignment.lerp(
+                    Alignment.topCenter,
+                    Alignment.topLeft,
+                    dock,
+                  )!,
                   child: titleBlur > 0.25
                       ? ImageFiltered(
                           imageFilter: ImageFilter.blur(
@@ -1899,7 +1676,7 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
   Drag? _externalDrag;
   Offset? _burstPosition;
   late final AnimationController _heartBurstController;
-  late final AnimationController _kenBurnsController;
+  AnimationController? _kenBurnsController;
   late final AnimationController _cueBobController;
 
   @override
@@ -1913,10 +1690,13 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
           setState(() => _burstPosition = null);
         }
       });
-    _kenBurnsController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 9),
-    )..repeat(reverse: true);
+    if (widget.clip.videoUrl == null &&
+        DevicePerfService.instance.allowDecorativeAnimations) {
+      _kenBurnsController = AnimationController(
+        vsync: this,
+        duration: const Duration(seconds: 9),
+      )..repeat(reverse: true);
+    }
     _cueBobController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
@@ -1943,7 +1723,7 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
     _pauseFlashTimer?.cancel();
     _swipeCueTimer?.cancel();
     _cueBobController.dispose();
-    _kenBurnsController.dispose();
+    _kenBurnsController?.dispose();
     _heartBurstController.dispose();
     super.dispose();
   }
@@ -2032,10 +1812,11 @@ class _FullscreenReelSlideState extends State<_FullscreenReelSlide>
             else
               RepaintBoundary(
               child: AnimatedBuilder(
-                animation: _kenBurnsController,
+                animation: _kenBurnsController ??
+                    const AlwaysStoppedAnimation<double>(0.5),
                 builder: (context, child) {
                   final t = Curves.easeInOutSine
-                      .transform(_kenBurnsController.value);
+                      .transform(_kenBurnsController?.value ?? 0.5);
                   final preset = widget.clip.image.hashCode.abs() % 6;
                   final double scale;
                   final double dx;
@@ -2764,16 +2545,12 @@ class _ReelVideoLayerState extends State<_ReelVideoLayer> {
           cacheWidth: 960,
         ),
         if (_ready && hasSize)
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 220),
-            opacity: _ready ? 1.0 : 0.0,
-            child: FittedBox(
-              fit: BoxFit.cover,
-              child: SizedBox(
-                width: ctrl.value.size.width,
-                height: ctrl.value.size.height,
-                child: VideoPlayer(ctrl),
-              ),
+          FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: ctrl.value.size.width,
+              height: ctrl.value.size.height,
+              child: VideoPlayer(ctrl),
             ),
           ),
       ],
@@ -2921,28 +2698,23 @@ class _MiniFrostedIconButton extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: Material(
-              color: surfaceColor,
-              shape: CircleBorder(
-                side: BorderSide(color: borderColor, width: 0.9),
-              ),
-              child: InkWell(
-                onTap: onTap,
-                customBorder: const CircleBorder(),
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: Center(
-                    child: HugeIcon(
-                      icon: icon,
-                      color: iconColor,
-                      size: 19,
-                      strokeWidth: 1.8,
-                    ),
-                  ),
+        Material(
+          color: surfaceColor.withValues(alpha: 0.92),
+          shape: CircleBorder(
+            side: BorderSide(color: borderColor, width: 0.9),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Center(
+                child: HugeIcon(
+                  icon: icon,
+                  color: iconColor,
+                  size: 19,
+                  strokeWidth: 1.8,
                 ),
               ),
             ),
@@ -3080,20 +2852,16 @@ class _UpcomingStoriesRow extends StatelessWidget {
                           child: ClipOval(
                             child: Opacity(
                               opacity: isFinished ? 0.54 : 1.0,
-                              child: event.icon.startsWith('assets/')
-                                  ? Image.asset(
-                                      event.icon,
-                                      fit: BoxFit.cover,
-                                      cacheWidth: 160,
-                                    )
-                                  : event.icon.isNotEmpty
-                                      ? Image.network(
-                                          event.icon,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) =>
-                                              _StoryMonogram(name: event.name),
-                                        )
-                                      : _StoryMonogram(name: event.name),
+                              child: CachedImage(
+                                imageUrl: EventLogoService.resolveUrl(
+                                  eventId: event.id,
+                                  eventName: event.name,
+                                ),
+                                width: 54,
+                                height: 54,
+                                fit: BoxFit.cover,
+                                errorWidget: _StoryMonogram(name: event.name),
+                              ),
                             ),
                           ),
                         ),

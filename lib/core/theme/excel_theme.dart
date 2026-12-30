@@ -182,7 +182,7 @@ abstract final class ExcelTheme {
           textStyle: ExcelTypography.labelLg(color: scheme.onPrimary),
         ),
       ),
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: InkRipple.splashFactory,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),

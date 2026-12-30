@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
 
 import 'package:excelapp2025/core/api/routes/api_routes.dart';
@@ -17,6 +18,8 @@ part 'profile_event.dart';
 part 'profile_state.dart';
 
 class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
+  static const String _profileCacheKey = 'cached_profile_v1';
+
   ProfileBloc() : super(ProfileInitial()) {
     on<LoadProfileData>(_onLoadProfileData);
     on<LoginProfileRoutine>(_onLoginProfileRoutine);
@@ -62,14 +65,77 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     emit(ProfileLoaded(preview));
   }
 
+  Future<ProfileModel?> _readCachedProfile() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_profileCacheKey);
+      if (raw == null || raw.isEmpty) return null;
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return null;
+      final model = ProfileModel.fromJson(map);
+      final rawEvents = map['registeredEvents'];
+      if (rawEvents is List) {
+        model.registeredEvents = rawEvents
+            .whereType<Map>()
+            .map((e) => EventModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      } else {
+        model.registeredEvents = const [];
+      }
+      return model;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedProfile(ProfileModel model) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = <String, dynamic>{
+        'id': model.id,
+        'name': model.name,
+        'email': model.email,
+        'role': model.role,
+        'picture': model.picture,
+        'institutionId': model.institutionId,
+        'institutionName': model.institutionName,
+        'gender': model.gender,
+        'mobileNumber': model.mobileNumber,
+        'categoryId': model.categoryId,
+        'registeredEvents':
+            model.registeredEvents.map((e) => e.toJson()).toList(),
+      };
+      await prefs.setString(_profileCacheKey, jsonEncode(payload));
+    } catch (_) {
+      // Non-fatal: cache write failure shouldn't block profile display.
+    }
+  }
+
+  Future<void> _clearCachedProfile() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_profileCacheKey);
+    } catch (_) {}
+  }
+
   Future<void> _onLoadProfileData(
     LoadProfileData event,
     Emitter<ProfileState> emit,
   ) async {
-    emit(ProfileLoading());
+    bool hasStale = state is ProfileLoaded;
+    if (!hasStale) {
+      final cached = await _readCachedProfile();
+      if (cached != null) {
+        emit(ProfileLoaded(cached));
+        hasStale = true;
+      } else {
+        emit(ProfileLoading());
+      }
+    }
     try {
       String token = await AuthService.getToken();
       if (token == '') {
+        await _clearCachedProfile();
         emit(ProfileSignedOut());
         return;
       }
@@ -114,13 +180,17 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
 
       profileModel.registeredEvents = registeredEvents;
 
+      await _writeCachedProfile(profileModel);
       emit(ProfileLoaded(profileModel));
     } catch (e) {
-      emit(
-        ProfileError(
-          'Failed to load profile. Please check your connection and try again.',
-        ),
-      );
+      // Keep displaying cached profile if we have one instead of flashing an error.
+      if (!hasStale) {
+        emit(
+          ProfileError(
+            'Failed to load profile. Please check your connection and try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -143,6 +213,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     Emitter<ProfileState> emit,
   ) async {
     emit(LogoutStartedState());
+    await _clearCachedProfile();
     try {
       await AuthService.logout();
     } catch (_) {

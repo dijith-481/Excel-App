@@ -1,6 +1,5 @@
-import 'dart:ui';
-
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/widgets/excel_ambient_background.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:flutter/material.dart';
@@ -41,10 +40,6 @@ class _DevCredit {
   final double letterSpacing;
   final bool underline;
   final bool is2026;
-  // Retained as optional defaults so hot reload stays compatible with the
-  // running const class shape (they no longer affect the entrance).
-  final double delay;
-  final Offset entryDrift;
 
   const _DevCredit({
     required this.name,
@@ -61,8 +56,6 @@ class _DevCredit {
     required this.letterSpacing,
     this.underline = false,
     this.is2026 = false,
-    this.delay = 0.0,
-    this.entryDrift = Offset.zero,
   });
 }
 
@@ -271,21 +264,45 @@ class _DeveloperCreditsSheetState extends State<DeveloperCreditsSheet>
         animation: curvedRoute,
         builder: (context, content) {
           final t = curvedRoute.value;
-          final sigma = 28.0 * t;
+          final alpha = t.clamp(0.0, 1.0);
+          // Pre-baked blurred Multiverse backdrop + signature red glass gradient;
+          // both fade out with `t` on close so it dissolves smoothly back into
+          // the Excel Legacy screen underneath (no hard cut to a solid color).
+          final backdrop = RepaintBoundary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ExcelAmbientBackground(
+                  usePreblurred: true,
+                  child: SizedBox.expand(),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xE8C81D5E),
+                        Color(0xF09C1449),
+                        Color(0xF76B0A32),
+                      ],
+                      stops: [0.0, 0.52, 1.0],
+                    ),
+                  ),
+                ),
+                ColoredBox(
+                  color: const Color(0xFF14040C).withValues(alpha: 0.07 * t),
+                ),
+              ],
+            ),
+          );
+
           return Stack(
             fit: StackFit.expand,
             children: [
-              // Animated backdrop blur + subtle tint so closing dissolves
-              // seamlessly into Excel Legacy with zero saveLayer flicker!
-              if (sigma > 0.2)
-                BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                  child: ColoredBox(
-                    color: const Color(0xFF14040C).withValues(alpha: 0.15 * t),
-                  ),
-                ),
+              if (alpha >= 0.999) backdrop else Opacity(opacity: alpha, child: backdrop),
               Opacity(
-                opacity: t.clamp(0.0, 1.0),
+                opacity: alpha,
                 child: Transform.scale(
                   scale: 0.94 + 0.06 * t,
                   child: content,

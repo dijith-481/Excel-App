@@ -1,14 +1,14 @@
 import 'dart:async';
 
+import 'package:excelapp2025/core/services/device_perf_service.dart';
 import 'package:flutter/material.dart';
 
-/// High-performance single-line marquee designed for 60/120fps scrolling lists:
-/// - **Zero `ShaderMask` / offscreen `saveLayer`** so mid/low-end Android devices
-///   never drop frames while scrolling cards.
-/// - Caches overflow measurement per `(text, maxWidth)` instead of laying out
-///   a `TextPainter` on every build.
-/// - Strictly constant `22 px/s` linear velocity (no upper duration clamp).
-/// - Silently pauses and resets to `0` whenever the parent `Scrollable` scrolls.
+/// Zero-overhead single-line marquee tuned for 120Hz scrolling lists:
+/// - Disposes [TextPainter] immediately (fixes native paragraph memory leak).
+/// - Allocates **0 tickers / 0 controllers** whenever text fits (majority of rows).
+/// - Uses GPU-only [Transform.translate] inside [ClipRect] — no nested
+///   [SingleChildScrollView], no [ScrollController], no [AnimatedOpacity] saveLayer.
+/// - Immediately pauses and snaps to 0 while the parent [Scrollable] is scrolling.
 class MarqueeText extends StatefulWidget {
   final String? text;
   final InlineSpan? textSpan;
@@ -39,22 +39,30 @@ class MarqueeText extends StatefulWidget {
   State<MarqueeText> createState() => _MarqueeTextState();
 }
 
-class _MarqueeTextState extends State<MarqueeText> {
-  final ScrollController _controller = ScrollController();
+class _MarqueeTextState extends State<MarqueeText>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
   ValueNotifier<bool>? _parentScrolling;
-  Timer? _timer;
+  Timer? _pauseTimer;
   int _runToken = 0;
   bool _running = false;
-  double _opacity = 1.0;
 
   double _lastMeasuredWidth = -1;
   String _lastMeasuredKey = '';
-  bool _cachedOverflows = false;
+  double _overflowPx = 0.0;
+  double _measuredHeight = 0.0;
 
   InlineSpan get _effectiveSpan =>
       widget.textSpan ?? TextSpan(text: widget.text ?? '', style: widget.style);
 
   String get _spanKey => widget.text ?? widget.textSpan?.toPlainText() ?? '';
+
+  AnimationController _ensureController() {
+    return _controller ??= AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -72,16 +80,9 @@ class _MarqueeTextState extends State<MarqueeText> {
     if (!mounted) return;
     final scrolling = _parentScrolling?.value ?? false;
     if (scrolling) {
-      final wasScrolled = _controller.hasClients && _controller.offset > 1.0;
-      _runToken++;
-      _timer?.cancel();
-      _running = false;
-      if (wasScrolled) {
-        _controller.jumpTo(0.0);
-        if (_opacity != 1.0) setState(() => _opacity = 1.0);
-      }
-    } else {
-      if (_cachedOverflows) _startIfNeeded();
+      _stopAndReset();
+    } else if (_overflowPx > 2.0) {
+      _startIfNeeded();
     }
   }
 
@@ -92,40 +93,32 @@ class _MarqueeTextState extends State<MarqueeText> {
         oldWidget.textSpan != widget.textSpan ||
         oldWidget.pixelsPerSecond != widget.pixelsPerSecond) {
       _lastMeasuredKey = '';
-      _restart();
+      _stopAndReset();
     }
-  }
-
-  @override
-  void reassemble() {
-    super.reassemble();
-    _lastMeasuredKey = '';
-    _restart();
   }
 
   @override
   void dispose() {
     _parentScrolling?.removeListener(_onParentScrollChanged);
     _runToken++;
-    _timer?.cancel();
-    _controller.dispose();
+    _pauseTimer?.cancel();
+    _controller?.dispose();
     super.dispose();
   }
 
-  void _restart() {
+  void _stopAndReset() {
     _runToken++;
-    _timer?.cancel();
+    _pauseTimer?.cancel();
     _running = false;
-    if (_controller.hasClients && _controller.offset > 0.0) {
-      _controller.jumpTo(0.0);
-    }
-    if (mounted && _opacity != 1.0) {
-      setState(() => _opacity = 1.0);
+    final ctrl = _controller;
+    if (ctrl != null) {
+      if (ctrl.isAnimating) ctrl.stop();
+      if (ctrl.value != 0.0) ctrl.value = 0.0;
     }
   }
 
   void _startIfNeeded() {
-    if (_running || !mounted) return;
+    if (_running || !mounted || _overflowPx <= 2.0) return;
     if (_parentScrolling?.value ?? false) return;
     _running = true;
     _runLoop(_runToken);
@@ -133,8 +126,8 @@ class _MarqueeTextState extends State<MarqueeText> {
 
   Future<void> _sleep(Duration d, int token) async {
     final completer = Completer<void>();
-    _timer?.cancel();
-    _timer = Timer(d, () {
+    _pauseTimer?.cancel();
+    _pauseTimer = Timer(d, () {
       if (!completer.isCompleted) completer.complete();
     });
     await completer.future;
@@ -145,33 +138,29 @@ class _MarqueeTextState extends State<MarqueeText> {
 
   Future<void> _runLoop(int token) async {
     try {
+      final ctrl = _ensureController();
       while (mounted && token == _runToken) {
         await _sleep(widget.startPause, token);
-        if (!_controller.hasClients || (_parentScrolling?.value ?? false)) {
-          _running = false;
-          return;
-        }
-        final maxExtent = _controller.position.maxScrollExtent;
-        if (maxExtent <= 2.0) {
+        if (!mounted || token != _runToken) return;
+        if ((_parentScrolling?.value ?? false) || _overflowPx <= 2.0) {
           _running = false;
           return;
         }
 
-        final travelMs = ((maxExtent / widget.pixelsPerSecond) * 1000).round();
-        await _controller.animateTo(
-          maxExtent,
-          duration: Duration(milliseconds: travelMs),
-          curve: Curves.linear,
-        );
+        final travelMs =
+            (((_overflowPx + 14.0) / widget.pixelsPerSecond) * 1000)
+                .round()
+                .clamp(400, 30000);
+        ctrl.duration = Duration(milliseconds: travelMs);
+        await ctrl.forward(from: 0.0);
         if (!mounted || token != _runToken) return;
 
         await _sleep(widget.endPause, token);
+        if (!mounted || token != _runToken) return;
 
-        setState(() => _opacity = 0.0);
-        await _sleep(const Duration(milliseconds: 320), token);
-        if (_controller.hasClients) _controller.jumpTo(0.0);
-        setState(() => _opacity = 1.0);
-        await _sleep(const Duration(milliseconds: 320), token);
+        // Smooth quick glide back to start (zero saveLayer opacity pass!)
+        ctrl.duration = const Duration(milliseconds: 420);
+        await ctrl.reverse(from: 1.0);
       }
     } on _MarqueeCancelled {
       // Cancelled cleanly.
@@ -184,48 +173,93 @@ class _MarqueeTextState extends State<MarqueeText> {
   Widget build(BuildContext context) {
     final span = _effectiveSpan;
     final key = _spanKey;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+
+    if (DevicePerfService.instance.isLite) {
+      return Text.rich(
+        span,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxW = constraints.maxWidth;
+        final rawMaxW = constraints.maxWidth;
+        // Never let unbounded / NaN width constraints reach a SizedBox or
+        // OverflowBox inside a card flex — that produces infinite RenderFlex
+        // sizes and NaN offsets on some long-title cards.
+        if (!rawMaxW.isFinite || rawMaxW <= 0) {
+          return Text.rich(
+            span,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        }
+        final maxW = rawMaxW;
         if (key != _lastMeasuredKey || (maxW - _lastMeasuredWidth).abs() > 1.0) {
           _lastMeasuredKey = key;
           _lastMeasuredWidth = maxW;
           final painter = TextPainter(
             text: span,
             maxLines: 1,
-            textDirection: Directionality.of(context),
+            textDirection: dir,
+            textScaler: textScaler,
           )..layout(maxWidth: double.infinity);
-          _cachedOverflows = painter.width > maxW + 1.0;
+          final textW = painter.width;
+          final textH = painter.height;
+          painter.dispose();
+          _overflowPx = (textW.isFinite && textW > maxW + 1.0)
+              ? (textW - maxW)
+              : 0.0;
+          _measuredHeight = (textH.isFinite && textH > 0) ? textH : 0.0;
         }
 
-        if (!_cachedOverflows) {
+        if (_overflowPx <= 2.0 || _measuredHeight <= 0.0) {
           return Text.rich(
             span,
             maxLines: 1,
-            overflow: TextOverflow.clip,
+            overflow: TextOverflow.ellipsis,
           );
         }
 
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _startIfNeeded();
-        });
+        final ctrl = _ensureController();
+        if (!_running && !(_parentScrolling?.value ?? false)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _startIfNeeded();
+          });
+        }
 
-        return AnimatedOpacity(
-          opacity: _opacity,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOut,
-          child: ClipRect(
-            child: SingleChildScrollView(
-              controller: _controller,
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
-              child: Padding(
-                padding: const EdgeInsets.only(right: 14),
-                child: Text.rich(
-                  span,
-                  maxLines: 1,
-                  softWrap: false,
-                ),
+        final travel = _overflowPx + 14.0;
+        final childMaxW = _overflowPx + maxW + 16.0;
+        final textChild = Text.rich(
+          span,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+        );
+
+        return ClipRect(
+          child: SizedBox(
+            width: maxW,
+            height: _measuredHeight,
+            child: OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: 0,
+              maxWidth: childMaxW.isFinite ? childMaxW : maxW,
+              minHeight: 0,
+              maxHeight: _measuredHeight,
+              child: AnimatedBuilder(
+                animation: ctrl,
+                child: textChild,
+                builder: (_, child) {
+                  final dx = -travel * ctrl.value;
+                  return Transform.translate(
+                    offset: Offset(dx.isFinite ? dx : 0.0, 0.0),
+                    child: child,
+                  );
+                },
               ),
             ),
           ),

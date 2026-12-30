@@ -7,10 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
   static bool _initialized = false;
+  static const String _serverClientId =
+      '633360185853-3dra6lnuem6go3p7t7ttl4gii4uugdo4.apps.googleusercontent.com';
 
   static Future<void> _ensureInitialized() async {
     if (_initialized) return;
-    await GoogleSignIn.instance.initialize();
+    await GoogleSignIn.instance.initialize(
+      serverClientId: _serverClientId,
+    );
     _initialized = true;
   }
 
