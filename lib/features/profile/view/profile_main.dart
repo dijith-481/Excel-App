@@ -1099,33 +1099,6 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                                       maxLines: 2,
                                       showDivider: false,
                                     ),
-                                    const SizedBox(height: 4),
-                                    ValueListenableBuilder<PerfTier>(
-                                      valueListenable:
-                                          DevicePerfService.instance.tierNotifier,
-                                      builder: (context, tier, _) {
-                                        return SwitchListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          dense: true,
-                                          visualDensity: VisualDensity.compact,
-                                          title: Text(
-                                            'Smooth Mode (Low-End)',
-                                            style: ExcelTypography.labelSm(
-                                              color: scheme.onSurface,
-                                            ).copyWith(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          value: tier == PerfTier.lite,
-                                          onChanged: (v) => DevicePerfService
-                                              .instance
-                                              .setManualTier(
-                                                v ? PerfTier.lite : PerfTier.balanced,
-                                              ),
-                                        );
-                                      },
-                                    ),
                                     const SizedBox(height: 8),
                                     OutlinedButton.icon(
                                       onPressed: _openEdit,
@@ -1207,6 +1180,71 @@ class _BasicProfileDetailsState extends State<BasicProfileDetails> {
                             ),
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      // Always-visible Low-Power Mode toggle outside View Profile
+                      ValueListenableBuilder<PerfTier>(
+                        valueListenable:
+                            DevicePerfService.instance.tierNotifier,
+                        builder: (context, tier, _) {
+                          final isDark =
+                              Theme.of(context).brightness == Brightness.dark;
+                          final isLite = tier == PerfTier.lite;
+                          return Container(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.05)
+                                  : scheme.primary.withValues(alpha: 0.045),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: (isDark ? Colors.white : scheme.primary)
+                                    .withValues(alpha: 0.09),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Low-Power Mode',
+                                        style: ExcelTypography.labelSm(
+                                          color: scheme.onSurface,
+                                        ).copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        'Reduces blur & shadows for smoother scrolling',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: ExcelTypography.bodySm(
+                                          color: scheme.onSurfaceVariant,
+                                        ).copyWith(fontSize: 11.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Switch(
+                                  value: isLite,
+                                  onChanged: (v) {
+                                    HapticFeedback.lightImpact();
+                                    DevicePerfService.instance.setManualTier(
+                                      v ? PerfTier.lite : PerfTier.high,
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

@@ -19,11 +19,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+final GlobalKey<ScaffoldMessengerState> _rootMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  DevicePerfService.instance.init();
   bool hasSeenOnboarding = false;
   ThemeMode initialThemeMode = ThemeMode.light;
+  SharedPreferences? prefs;
   try {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await SystemChrome.setPreferredOrientations([
@@ -34,13 +37,39 @@ void main() async {
     debugPrint('Orientation lock skipped: $e');
   }
   try {
-    final prefs = await SharedPreferences.getInstance()
+    prefs = await SharedPreferences.getInstance()
         .timeout(const Duration(seconds: 2));
     hasSeenOnboarding = prefs.getBool('hasSeenOnboarding') ?? false;
     initialThemeMode = ThemeCubit.readInitial(prefs);
   } catch (e) {
     debugPrint('SharedPreferences init skipped/failed: $e');
   }
+  DevicePerfService.instance
+    ..init(prefs: prefs)
+    ..onAutoDowngraded = () {
+      final messenger = _rootMessengerKey.currentState;
+      if (messenger == null) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+          duration: const Duration(seconds: 6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          content: const Text(
+            'Switched to Low-Power Mode for smoother scrolling',
+          ),
+          action: SnackBarAction(
+            label: 'Switch back',
+            onPressed: () {
+              DevicePerfService.instance.setManualTier(PerfTier.high);
+            },
+          ),
+        ),
+      );
+    };
   unawaited(
     Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)
         .timeout(const Duration(seconds: 4))
@@ -92,6 +121,7 @@ class MyApp extends StatelessWidget {
             ),
           );
           return MaterialApp(
+            scaffoldMessengerKey: _rootMessengerKey,
             debugShowCheckedModeBanner: false,
             title: 'Excel 2026',
             theme: ExcelTheme.light(),
