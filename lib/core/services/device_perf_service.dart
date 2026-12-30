@@ -1,6 +1,6 @@
-import 'dart:collection';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum PerfTier {
   /// Flagship GPUs: subtle capped blur allowed on static chrome, soft shadows.
@@ -18,6 +18,8 @@ enum PerfTier {
 class DevicePerfService {
   DevicePerfService._();
   static final DevicePerfService instance = DevicePerfService._();
+
+  static const String _prefKey = 'perf_tier_override_v1';
 
   final ValueNotifier<PerfTier> tierNotifier =
       ValueNotifier<PerfTier>(PerfTier.balanced);
@@ -42,53 +44,42 @@ class DevicePerfService {
         PerfTier.lite => 640,
       };
 
-  final Queue<int> _recentRasterUs = Queue<int>();
   bool _initialized = false;
-  bool _userLocked = false;
-  int _consecutiveSlowWindows = 0;
 
   void init() {
     if (_initialized) return;
     _initialized = true;
-
-    SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
+    unawaited(_restorePreference());
   }
 
-  /// Manual override (e.g. a "Battery / Smooth Mode" toggle in Profile).
-  void setManualTier(PerfTier next) {
-    _userLocked = true;
-    tierNotifier.value = next;
-  }
-
-  void _onFrameTimings(List<FrameTiming> timings) {
-    if (_userLocked || tier == PerfTier.lite) return;
-
-    for (final t in timings) {
-      final rasterUs = t.rasterDuration.inMicroseconds;
-      // Ignore idle/cold-start single spikes (> 80ms) so shader warmup doesn't false-trigger.
-      if (rasterUs <= 0 || rasterUs > 80000) continue;
-      _recentRasterUs.addLast(rasterUs);
-      if (_recentRasterUs.length > 30) {
-        _recentRasterUs.removeFirst();
-      }
-    }
-
-    if (_recentRasterUs.length < 30) return;
-
-    int sum = 0;
-    for (final v in _recentRasterUs) {
-      sum += v;
-    }
-    final avgMs = (sum / _recentRasterUs.length) / 1000.0;
-
-    if (avgMs > 10.5) {
-      _consecutiveSlowWindows++;
-      _recentRasterUs.clear();
-      if (_consecutiveSlowWindows >= 3) {
+  Future<void> _restorePreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefKey);
+      if (saved == 'lite') {
         tierNotifier.value = PerfTier.lite;
+      } else if (saved == 'high') {
+        tierNotifier.value = PerfTier.high;
+      } else {
+        tierNotifier.value = PerfTier.balanced;
       }
-    } else {
-      _consecutiveSlowWindows = 0;
+    } catch (_) {
+      tierNotifier.value = PerfTier.balanced;
+    }
+  }
+
+  /// Manual override (persisted across restarts via SharedPreferences).
+  void setManualTier(PerfTier next) {
+    tierNotifier.value = next;
+    unawaited(_savePreference(next));
+  }
+
+  Future<void> _savePreference(PerfTier next) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefKey, next.name);
+    } catch (_) {
+      // Non-fatal: in-memory toggle still takes effect immediately.
     }
   }
 }
