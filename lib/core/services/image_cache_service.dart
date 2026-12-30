@@ -180,6 +180,7 @@ class CachedImage extends StatefulWidget {
   final BorderRadius? borderRadius;
   final FilterQuality filterQuality;
   final bool skipResize;
+  final ImageFrameBuilder? frameBuilder;
 
   const CachedImage({
     super.key,
@@ -192,6 +193,7 @@ class CachedImage extends StatefulWidget {
     this.borderRadius,
     this.filterQuality = FilterQuality.low,
     this.skipResize = false,
+    this.frameBuilder,
   });
 
   @override
@@ -308,6 +310,7 @@ class _CachedImageState extends State<CachedImage> {
         fit: widget.fit,
         gaplessPlayback: true,
         filterQuality: widget.filterQuality,
+        frameBuilder: widget.frameBuilder,
       );
     }
 

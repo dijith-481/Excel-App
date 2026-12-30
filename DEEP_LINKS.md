@@ -37,7 +37,7 @@ https://excelmec.org/.well-known/assetlinks.json
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.excelmec.app",
+      "package_name": "org.excelmec",
       "sha256_cert_fingerprints": [
         "02:9C:0E:92:47:E8:5B:C7:2F:2C:AC:68:70:C5:5F:A6:9D:34:D2:13:40:12:16:5B:F4:A3:24:DF:9E:41:A4:88",
         "REPLACE_WITH_RELEASE_OR_PLAY_APP_SIGNING_SHA256"
@@ -92,10 +92,10 @@ After hosting `assetlinks.json`, test on a connected Android 12+ device:
 
 ```bash
 # Force Android to re-verify domain links
-adb shell pm verify-app-links --re-verify com.excelmec.app
+adb shell pm verify-app-links --re-verify org.excelmec
 
 # Check verification status (should show `verified` for excelmec.org)
-adb shell pm get-app-links com.excelmec.app
+adb shell pm get-app-links org.excelmec
 
 # Simulate scanning a team invite link
 adb shell am start -a android.intent.action.VIEW \
@@ -117,7 +117,7 @@ If shipping on iOS later, host `https://excelmec.org/.well-known/apple-app-site-
     "apps": [],
     "details": [
       {
-        "appID": "<APPLE_TEAM_ID>.com.excelmec.app",
+        "appID": "<APPLE_TEAM_ID>.org.excelmec",
         "paths": ["/events/*"]
       }
     ]

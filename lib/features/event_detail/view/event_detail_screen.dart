@@ -603,6 +603,17 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: Colors.black),
+          // Base layer stays mounted permanently so there is never a black
+          // frame while the 768x768 HD texture downloads or decodes.
+          CachedImage(
+            imageUrl: thumbUrl,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            skipResize: true,
+          ),
+          // HD layer fades in only after its first decoded GPU frame is ready.
           CachedImage(
             imageUrl: hdUrl,
             width: double.infinity,
@@ -610,24 +621,17 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
             skipResize: true,
-            // Show the already-cached 400x400 card thumb instantaneously
-            // while the crisp 768x768 hero loads.
-            placeholder: CachedImage(
-              imageUrl: thumbUrl,
-              width: double.infinity,
-              height: double.infinity,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              skipResize: true,
-            ),
-            errorWidget: CachedImage(
-              imageUrl: thumbUrl,
-              width: double.infinity,
-              height: double.infinity,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-              skipResize: true,
-            ),
+            placeholder: const SizedBox.shrink(),
+            errorWidget: const SizedBox.shrink(),
+            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+              if (wasSynchronouslyLoaded) return child;
+              return AnimatedOpacity(
+                opacity: frame == null ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: child,
+              );
+            },
           ),
           const DecoratedBox(
             decoration: BoxDecoration(
