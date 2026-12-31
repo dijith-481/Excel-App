@@ -2765,9 +2765,16 @@ class _UpcomingStoriesRow extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
           final event = events[index];
-          final diff = event.datetime.difference(now);
-          final isFinished = diff.inMinutes < -180;
-          final isLive = !isFinished && diff.inMinutes <= 90;
+          final start = event.datetime.toLocal();
+          // Single-timestamp rule: Live window is strictly 1 hour after start;
+          // after 1 hour the story is marked stale/finished.
+          final liveEnd = start.add(const Duration(hours: 1));
+          final isFinished = !now.isBefore(liveEnd);
+          final isLive = !now.isBefore(start) && now.isBefore(liveEnd);
+          final firstUpcomingIdx = events.indexWhere(
+            (e) => now.isBefore(e.datetime.toLocal()),
+          );
+          final isNext = !isFinished && !isLive && index == firstUpcomingIdx;
           final isStarred = starredIds.contains(event.id);
           final shortLabel = event.name.length > 10
               ? '${event.name.substring(0, 9).trimRight()}…'
@@ -2866,7 +2873,7 @@ class _UpcomingStoriesRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (isLive || (!isFinished && index == 0))
+                      if (isLive || isNext)
                         Positioned(
                           bottom: -4,
                           child: Container(

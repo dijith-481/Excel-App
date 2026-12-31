@@ -6,6 +6,7 @@ import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/expressive_swipe_group.dart';
 import 'package:excelapp2025/core/widgets/marquee_text.dart';
 import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/calendar/data/models/calendar_event_model.dart';
@@ -16,19 +17,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
-/// 120Hz-optimized Schedule timeline row with fixed `itemExtent = 82.0`.
+/// 120Hz-optimized Schedule timeline row with M3 Expressive grouped corners
+/// and coupled neighbor swipe physics.
 class CalendarCard extends StatefulWidget {
-  static const double itemExtent = 82.0;
+  static const double itemExtent = 74.0;
 
   final CalendarEventModel event;
   final Color accent;
   final bool showLineBelow;
+  final int index;
+  final int totalCount;
+  final ExpressiveSwipeCoordinator? swipeCoordinator;
 
   const CalendarCard({
     super.key,
     required this.event,
     required this.accent,
     this.showLineBelow = true,
+    this.index = 0,
+    this.totalCount = 1,
+    this.swipeCoordinator,
   });
 
   @override
@@ -45,6 +53,7 @@ class _CalendarCardState extends State<CalendarCard>
 
   final ValueNotifier<double> _dragX = ValueNotifier<double>(0.0);
   final ValueNotifier<bool> _swipeActive = ValueNotifier<bool>(false);
+  final ValueNotifier<double> _fallbackZero = ValueNotifier<double>(0.0);
 
   AnimationController? _snapController;
   AnimationController? _heartBloomController;
@@ -55,6 +64,26 @@ class _CalendarCardState extends State<CalendarCard>
   bool _isUnlikeAnim = false;
   int _bloomToken = 0;
 
+  void _syncSwipeToCoordinator(double dx) {
+    widget.swipeCoordinator?.reportSwipe(widget.index, dx);
+  }
+
+  BorderRadius _currentBorderRadius({
+    required double selfDx,
+    required double aboveDx,
+    required double belowDx,
+  }) {
+    return ExpressiveGroupRadius.compute(
+      index: widget.index,
+      count: widget.totalCount,
+      outer: 26.0,
+      inner: 8.0,
+      selfSwipeFraction: (selfDx.abs() / 64.0).clamp(0.0, 1.0),
+      aboveSwipeFraction: (aboveDx.abs() / 64.0).clamp(0.0, 1.0),
+      belowSwipeFraction: (belowDx.abs() / 64.0).clamp(0.0, 1.0),
+    );
+  }
+
   AnimationController _ensureSnapController() {
     return _snapController ??= AnimationController(
       vsync: this,
@@ -63,12 +92,15 @@ class _CalendarCardState extends State<CalendarCard>
       ..addListener(() {
         final t = const Cubic(0.16, 1.0, 0.3, 1.0)
             .transform(_snapController!.value);
-        _dragX.value = _snapStart * (1.0 - t);
+        final next = _snapStart * (1.0 - t);
+        _dragX.value = next;
+        _syncSwipeToCoordinator(next);
       })
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && !_isBlooming && mounted) {
           _dragX.value = 0.0;
           _swipeActive.value = false;
+          widget.swipeCoordinator?.clearSwipe(widget.index);
         }
       });
   }
@@ -82,8 +114,10 @@ class _CalendarCardState extends State<CalendarCard>
 
   @override
   void dispose() {
+    widget.swipeCoordinator?.clearSwipe(widget.index);
     _dragX.dispose();
     _swipeActive.dispose();
+    _fallbackZero.dispose();
     _snapController?.dispose();
     _heartBloomController?.dispose();
     super.dispose();
@@ -95,14 +129,14 @@ class _CalendarCardState extends State<CalendarCard>
       id: event.id,
       name: event.name,
       icon: event.icon,
-      eventType: 'Event',
-      category: '',
+      eventType: event.eventType.isNotEmpty ? event.eventType : 'Event',
+      category: event.category,
       about: '',
       datetime: event.datetime,
       venue: event.venue,
-      day: 1,
+      day: event.day,
       prizeMoney: null,
-      needRegistration: false,
+      needRegistration: event.needRegistration ?? false,
       isTeam: false,
       eventHead1: null,
       eventHead1Id: null,
@@ -158,6 +192,7 @@ class _CalendarCardState extends State<CalendarCard>
       _swipeActive.value = true;
     }
     _dragX.value = next;
+    _syncSwipeToCoordinator(next);
   }
 
   void _onHorizontalDragCancel() {
@@ -227,6 +262,7 @@ class _CalendarCardState extends State<CalendarCard>
       _isUnlikeAnim = false;
       _dragX.value = 0.0;
       _swipeActive.value = false;
+      widget.swipeCoordinator?.clearSwipe(widget.index);
     } catch (_) {
       // Cancelled cleanly
     }
@@ -252,7 +288,7 @@ class _CalendarCardState extends State<CalendarCard>
     );
   }
 
-  Widget _buildSwipeRevealBody(Color accent) {
+  Widget _buildSwipeRevealBody(Color accent, BorderRadius cardRadius) {
     final listenable = Listenable.merge([
       _dragX,
       if (_heartBloomController != null) _heartBloomController!,
@@ -260,7 +296,7 @@ class _CalendarCardState extends State<CalendarCard>
     ]);
 
     return ClipRRect(
-      borderRadius: ExcelRadius.pill,
+      borderRadius: cardRadius,
       child: AnimatedBuilder(
         animation: listenable,
         builder: (context, _) {
@@ -382,18 +418,16 @@ class _CalendarCardState extends State<CalendarCard>
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.excelColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final event = widget.event;
-    final accent = widget.accent;
-    final local = event.datetime.toLocal();
-    final timeStr = _timeFmt.format(local);
-    final periodStr = _periodFmt.format(local).toUpperCase();
-    final venueShort = event.venue.split(',').first.trim();
-
-    final pillBody = CardSwipeGestureDetector(
+  Widget _buildPillBody(
+    BuildContext context,
+    BorderRadius cardRadius,
+    ColorScheme scheme,
+    bool isDark,
+    CalendarEventModel event,
+    Color accent,
+    String venueShort,
+  ) {
+    return CardSwipeGestureDetector(
       onHorizontalDragUpdate: _onHorizontalDragUpdate,
       onHorizontalDragEnd: _onHorizontalDragEnd,
       onHorizontalDragCancel: _onHorizontalDragCancel,
@@ -401,7 +435,7 @@ class _CalendarCardState extends State<CalendarCard>
       child: Container(
         padding: const EdgeInsets.fromLTRB(9, 9, 11, 9),
         decoration: BoxDecoration(
-          borderRadius: ExcelRadius.pill,
+          borderRadius: cardRadius,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -448,7 +482,13 @@ class _CalendarCardState extends State<CalendarCard>
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    venueShort.isEmpty ? 'Govt. MEC, Kochi' : venueShort,
+                    () {
+                      final venue = venueShort.isEmpty
+                          ? 'Govt. MEC, Kochi'
+                          : venueShort;
+                      final round = event.round.trim();
+                      return round.isNotEmpty ? '$round · $venue' : venue;
+                    }(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: ExcelTypography.labelSm(
@@ -496,84 +536,134 @@ class _CalendarCardState extends State<CalendarCard>
         ),
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.excelColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final event = widget.event;
+    final accent = widget.accent;
+    final local = event.datetime.toLocal();
+    final timeStr = _timeFmt.format(local);
+    final periodStr = _periodFmt.format(local).toUpperCase();
+    final venueShort = event.venue.split(',').first.trim();
+    final coordinator = widget.swipeCoordinator;
+    final aboveNotifier =
+        coordinator?.aboveInfluenceFor(widget.index) ?? _fallbackZero;
+    final belowNotifier =
+        coordinator?.belowInfluenceFor(widget.index) ?? _fallbackZero;
+    final motionListenable =
+        Listenable.merge([_dragX, aboveNotifier, belowNotifier]);
+    final bottomGap = widget.index < widget.totalCount - 1
+        ? ExpressiveGroupRadius.groupedGap
+        : 0.0;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SizedBox(
-        height: 70,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 48,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 14),
-                  Text(
-                    timeStr,
-                    style: ExcelTypography.flex(
-                      fontSize: 13.5,
-                      wght: 820,
-                      wdth: 96,
-                      rond: 60,
-                      color: scheme.onSurface,
-                      tabularNums: true,
-                    ).copyWith(height: 1.0),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    periodStr,
-                    style: ExcelTypography.labelSm(
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
-                    ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
-                  ),
-                  if (widget.showLineBelow) ...[
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: Container(
-                        width: 1.4,
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.24),
-                          borderRadius: ExcelRadius.pill,
-                        ),
-                      ),
+      padding: EdgeInsets.only(bottom: bottomGap),
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: 70,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 48,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 14),
+                    Text(
+                      timeStr,
+                      style: ExcelTypography.flex(
+                        fontSize: 13.5,
+                        wght: 820,
+                        wdth: 96,
+                        rond: 60,
+                        color: scheme.onSurface,
+                        tabularNums: true,
+                      ).copyWith(height: 1.0),
                     ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              // Constant tree shape: pillBody and its active gesture recognizer
-              // stay in the same Stack slot for the whole gesture. Flipping
-              // _swipeActive on the first 10-20px must NEVER relocate the body!
-              child: ValueListenableBuilder<double>(
-                valueListenable: _dragX,
-                child: pillBody,
-                builder: (context, dx, body) {
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _swipeActive,
-                          builder: (context, active, _) {
-                            if (!active) return const SizedBox.shrink();
-                            return _buildSwipeRevealBody(accent);
-                          },
+                    const SizedBox(height: 2),
+                    Text(
+                      periodStr,
+                      style: ExcelTypography.labelSm(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+                      ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                    if (widget.showLineBelow) ...[
+                      const SizedBox(height: 6),
+                      Expanded(
+                        child: Container(
+                          width: 1.4,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.24),
+                            borderRadius: ExcelRadius.pill,
+                          ),
                         ),
-                      ),
-                      Transform.translate(
-                        key: const ValueKey('calendar-card-body'),
-                        offset: Offset(dx, 0),
-                        child: body,
                       ),
                     ],
-                  );
-                },
+                  ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                // Constant tree shape: pillBody and its active gesture recognizer
+                // stay in the same Stack slot for the whole gesture.
+                child: AnimatedBuilder(
+                  animation: motionListenable,
+                  builder: (context, _) {
+                    final dx = _dragX.value;
+                    final aboveDx = aboveNotifier.value;
+                    final belowDx = belowNotifier.value;
+                    final cardRadius = _currentBorderRadius(
+                      selfDx: dx,
+                      aboveDx: aboveDx,
+                      belowDx: belowDx,
+                    );
+                    final neighborShift = expressiveNeighborOffset(
+                      aboveDx: aboveDx,
+                      belowDx: belowDx,
+                      maxDrag: _maxDrag,
+                    );
+
+                    return Transform.translate(
+                      offset: neighborShift,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: _swipeActive,
+                              builder: (context, active, _) {
+                                if (!active) return const SizedBox.shrink();
+                                return _buildSwipeRevealBody(
+                                  accent,
+                                  cardRadius,
+                                );
+                              },
+                            ),
+                          ),
+                          Transform.translate(
+                            key: const ValueKey('calendar-card-body'),
+                            offset: Offset(dx, 0),
+                            child: _buildPillBody(
+                              context,
+                              cardRadius,
+                              scheme,
+                              isDark,
+                              event,
+                              accent,
+                              venueShort,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

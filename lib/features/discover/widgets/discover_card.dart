@@ -6,9 +6,11 @@ import 'package:excelapp2025/core/services/image_cache_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/widgets/expressive_swipe_group.dart';
 import 'package:excelapp2025/core/widgets/marquee_text.dart';
 import 'package:excelapp2025/core/widgets/strict_horizontal_drag.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
+import 'package:excelapp2025/features/event_detail/data/repository/team_result_repo.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/profile/bloc/profile_bloc.dart';
 import 'package:flutter/material.dart';
@@ -51,11 +53,19 @@ String eventDisplayBadge(EventModel event) {
 class DiscoverCard extends StatefulWidget {
   final EventModel event;
   final VoidCallback? onTapOverride;
+  final int index;
+  final int totalCount;
+  final ExpressiveSwipeCoordinator? swipeCoordinator;
+  final bool hasResults;
 
   const DiscoverCard({
     super.key,
     required this.event,
     this.onTapOverride,
+    this.index = 0,
+    this.totalCount = 1,
+    this.swipeCoordinator,
+    this.hasResults = false,
   });
 
   @override
@@ -69,15 +79,13 @@ class _DiscoverCardState extends State<DiscoverCard>
 
   static const double _maxDrag = 114.0;
   static const double _triggerThreshold = 92.0;
-  static const double _outerRadius = 28.0;
-  static final BorderRadius _outerBorderRadius =
-      BorderRadius.circular(_outerRadius);
   static final BorderRadius _thumbBorderRadius = BorderRadius.circular(16.0);
 
   // ValueNotifier keeps 120Hz drag/snap animations completely isolated from
   // the card body's build() method!
   final ValueNotifier<double> _dragX = ValueNotifier<double>(0.0);
   final ValueNotifier<bool> _swipeActive = ValueNotifier<bool>(false);
+  final ValueNotifier<double> _fallbackZero = ValueNotifier<double>(0.0);
 
   // Lazily created ONLY when a horizontal swipe actually happens.
   AnimationController? _snapController;
@@ -89,6 +97,26 @@ class _DiscoverCardState extends State<DiscoverCard>
   bool _isUnlikeAnim = false;
   int _bloomToken = 0;
 
+  void _syncSwipeToCoordinator(double dx) {
+    widget.swipeCoordinator?.reportSwipe(widget.index, dx);
+  }
+
+  BorderRadius _currentBorderRadius({
+    required double selfDx,
+    required double aboveDx,
+    required double belowDx,
+  }) {
+    return ExpressiveGroupRadius.compute(
+      index: widget.index,
+      count: widget.totalCount,
+      outer: 28.0,
+      inner: 8.0,
+      selfSwipeFraction: (selfDx.abs() / 64.0).clamp(0.0, 1.0),
+      aboveSwipeFraction: (aboveDx.abs() / 64.0).clamp(0.0, 1.0),
+      belowSwipeFraction: (belowDx.abs() / 64.0).clamp(0.0, 1.0),
+    );
+  }
+
   AnimationController _ensureSnapController() {
     return _snapController ??= AnimationController(
       vsync: this,
@@ -97,12 +125,15 @@ class _DiscoverCardState extends State<DiscoverCard>
       ..addListener(() {
         final t = const Cubic(0.16, 1.0, 0.3, 1.0)
             .transform(_snapController!.value);
-        _dragX.value = _snapStart * (1.0 - t);
+        final next = _snapStart * (1.0 - t);
+        _dragX.value = next;
+        _syncSwipeToCoordinator(next);
       })
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && !_isBlooming && mounted) {
           _dragX.value = 0.0;
           _swipeActive.value = false;
+          widget.swipeCoordinator?.clearSwipe(widget.index);
         }
       });
   }
@@ -116,8 +147,10 @@ class _DiscoverCardState extends State<DiscoverCard>
 
   @override
   void dispose() {
+    widget.swipeCoordinator?.clearSwipe(widget.index);
     _dragX.dispose();
     _swipeActive.dispose();
+    _fallbackZero.dispose();
     _snapController?.dispose();
     _heartBloomController?.dispose();
     super.dispose();
@@ -177,6 +210,7 @@ class _DiscoverCardState extends State<DiscoverCard>
       _swipeActive.value = true;
     }
     _dragX.value = next;
+    _syncSwipeToCoordinator(next);
   }
 
   void _onHorizontalDragCancel() {
@@ -246,6 +280,7 @@ class _DiscoverCardState extends State<DiscoverCard>
       _isUnlikeAnim = false;
       _dragX.value = 0.0;
       _swipeActive.value = false;
+      widget.swipeCoordinator?.clearSwipe(widget.index);
     } catch (_) {
       // Cancelled cleanly by a new drag
     }
@@ -273,7 +308,7 @@ class _DiscoverCardState extends State<DiscoverCard>
     );
   }
 
-  Widget _buildCardBody(BuildContext context) {
+  Widget _buildCardBody(BuildContext context, BorderRadius cardRadius) {
     final scheme = context.excelColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final event = widget.event;
@@ -284,6 +319,13 @@ class _DiscoverCardState extends State<DiscoverCard>
     final prizeText = (event.prizeMoney != null && event.prizeMoney! > 0)
         ? '₹${_prizeFmt.format(event.prizeMoney)}'
         : 'Free';
+    final isEnded = event.isEnded;
+    final cachedResults =
+        widget.hasResults ? TeamResultRepo.getCachedResults(event.id) : null;
+    final topWinnerName =
+        (cachedResults != null && cachedResults.results.isNotEmpty)
+            ? cachedResults.results.first.displayName
+            : null;
 
     return CardSwipeGestureDetector(
       onHorizontalDragUpdate: _onHorizontalDragUpdate,
@@ -293,7 +335,7 @@ class _DiscoverCardState extends State<DiscoverCard>
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          borderRadius: _outerBorderRadius,
+          borderRadius: cardRadius,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -328,25 +370,69 @@ class _DiscoverCardState extends State<DiscoverCard>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.14),
-                          borderRadius: ExcelRadius.pill,
-                        ),
-                        child: Text(
-                          badge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ExcelTypography.labelSm(color: accent)
-                              .copyWith(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: ExcelRadius.pill,
+                              ),
+                              child: Text(
+                                badge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: ExcelTypography.labelSm(color: accent)
+                                    .copyWith(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          if (widget.hasResults) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFD97706)
+                                    .withValues(alpha: 0.16),
+                                borderRadius: ExcelRadius.pill,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.emoji_events_rounded,
+                                    size: 11,
+                                    color: Color(0xFFD97706),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    topWinnerName != null
+                                        ? '1st: $topWinnerName'
+                                        : 'Winners',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ExcelTypography.labelSm(
+                                      color: const Color(0xFFD97706),
+                                    ).copyWith(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 5),
                       MarqueeText(
@@ -470,6 +556,47 @@ class _DiscoverCardState extends State<DiscoverCard>
                         ),
                       );
                     }
+                    if (isEnded) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.12),
+                          borderRadius: ExcelRadius.pill,
+                        ),
+                        child: Text(
+                          'Ended',
+                          style: ExcelTypography.labelSm(
+                            color: scheme.onSurfaceVariant,
+                          ).copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      );
+                    }
+                    if (event.needRegistration == false) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.12),
+                          borderRadius: ExcelRadius.pill,
+                        ),
+                        child: Text(
+                          'Open Entry',
+                          style: ExcelTypography.labelSm(color: accent)
+                              .copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      );
+                    }
                     return Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -498,7 +625,7 @@ class _DiscoverCardState extends State<DiscoverCard>
     );
   }
 
-  Widget _buildSwipeRevealBody(Color accent) {
+  Widget _buildSwipeRevealBody(Color accent, BorderRadius cardRadius) {
     final animListenable = Listenable.merge([
       _dragX,
       if (_heartBloomController != null) _heartBloomController!,
@@ -506,7 +633,7 @@ class _DiscoverCardState extends State<DiscoverCard>
     ]);
 
     return ClipRRect(
-      borderRadius: _outerBorderRadius,
+      borderRadius: cardRadius,
       child: AnimatedBuilder(
         animation: animListenable,
         builder: (context, _) {
@@ -635,37 +762,63 @@ class _DiscoverCardState extends State<DiscoverCard>
   @override
   Widget build(BuildContext context) {
     final accent = eventAccentColor(widget.event);
+    final coordinator = widget.swipeCoordinator;
+    final aboveNotifier =
+        coordinator?.aboveInfluenceFor(widget.index) ?? _fallbackZero;
+    final belowNotifier =
+        coordinator?.belowInfluenceFor(widget.index) ?? _fallbackZero;
+    final motionListenable =
+        Listenable.merge([_dragX, aboveNotifier, belowNotifier]);
+    final bottomGap = widget.index < widget.totalCount - 1
+        ? ExpressiveGroupRadius.groupedGap
+        : 0.0;
 
     // Constant tree shape: the card body (and its active gesture recognizer)
-    // stays in the exact same Stack slot for the whole gesture. Flipping
-    // _swipeActive on the first 10-20px must NEVER move the body to a new
-    // parent, otherwise the in-flight drag recognizer is disposed mid-swipe!
-    // Pure Translate transforms with dx == 0 short-circuit to no layer.
+    // stays in the exact same Stack slot for the whole gesture. Only the
+    // swiped card and its two immediate neighbors ever listen/repaint!
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: ValueListenableBuilder<double>(
-        valueListenable: _dragX,
-        child: _buildCardBody(context),
-        builder: (context, dx, body) {
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _swipeActive,
-                  builder: (context, active, _) {
-                    if (!active) return const SizedBox.shrink();
-                    return _buildSwipeRevealBody(accent);
-                  },
-                ),
+      padding: EdgeInsets.only(bottom: bottomGap),
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: motionListenable,
+          builder: (context, _) {
+            final dx = _dragX.value;
+            final aboveDx = aboveNotifier.value;
+            final belowDx = belowNotifier.value;
+            final cardRadius = _currentBorderRadius(
+              selfDx: dx,
+              aboveDx: aboveDx,
+              belowDx: belowDx,
+            );
+            final neighborShift = expressiveNeighborOffset(
+              aboveDx: aboveDx,
+              belowDx: belowDx,
+              maxDrag: _maxDrag,
+            );
+
+            return Transform.translate(
+              offset: neighborShift,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _swipeActive,
+                      builder: (context, active, _) {
+                        if (!active) return const SizedBox.shrink();
+                        return _buildSwipeRevealBody(accent, cardRadius);
+                      },
+                    ),
+                  ),
+                  Transform.translate(
+                    key: const ValueKey('discover-card-body'),
+                    offset: Offset(dx, 0),
+                    child: _buildCardBody(context, cardRadius),
+                  ),
+                ],
               ),
-              Transform.translate(
-                key: const ValueKey('discover-card-body'),
-                offset: Offset(dx, 0),
-                child: body,
-              ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

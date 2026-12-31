@@ -5,7 +5,9 @@ import 'package:excelapp2025/core/favorites/favorites_state.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/utils/event_search.dart';
 import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
+import 'package:excelapp2025/core/widgets/expressive_swipe_group.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/core/widgets/pull_to_search_indicator.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_bloc.dart';
@@ -13,6 +15,8 @@ import 'package:excelapp2025/features/discover/bloc/discover_event.dart';
 import 'package:excelapp2025/features/discover/bloc/discover_state.dart';
 import 'package:excelapp2025/features/discover/data/models/event_model.dart';
 import 'package:excelapp2025/features/discover/widgets/discover_card.dart';
+import 'package:excelapp2025/features/discover/widgets/discover_filter_sheet.dart';
+import 'package:excelapp2025/features/event_detail/data/repository/team_result_repo.dart';
 import 'package:excelapp2025/features/event_detail/view/event_detail_screen.dart';
 import 'package:excelapp2025/features/home/cubit/index_cubit.dart';
 import 'package:excelapp2025/features/home/view/notifications/views/notifications_screen.dart';
@@ -21,7 +25,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class DiscoverScreen extends StatelessWidget {
@@ -39,40 +42,46 @@ class DiscoverScreenView extends StatefulWidget {
 }
 
 class _DiscoverScreenViewState extends State<DiscoverScreenView> {
-  static final RegExp _tokenSplitter = RegExp(r'[\s_\-]+');
-
-  static const List<String> _allCategories = [
+  static const List<String> _fallbackAllCategories = [
     'All',
     'Liked',
     'Registered',
-    'Workshops',
-    'Talks',
+    'Workshop',
+    'Talk',
     'General',
-    'CS-Tech',
-    'Gen-Tech',
-    'Non-Tech',
+    'Conference',
+    'CS Tech',
+    'Gen Tech',
+    'Non Tech',
+    'Other',
   ];
-  static const List<String> _eventCategories = [
+  static const List<String> _fallbackEventCategories = [
     'All',
     'Liked',
     'Registered',
-    'Workshops',
-    'Talks',
+    'Workshop',
+    'Talk',
     'General',
+    'Conference',
   ];
-  static const List<String> _competitionCategories = [
+  static const List<String> _fallbackCompetitionCategories = [
     'All',
     'Liked',
     'Registered',
-    'CS-Tech',
-    'Gen-Tech',
-    'Non-Tech',
+    'CS Tech',
+    'Gen Tech',
+    'Non Tech',
+    'Other',
   ];
 
   int _mainTabIndex = 0; // 0 = All, 1 = Events, 2 = Competitions
   int _categoryIndex = 0;
   int _lastFocusTick = 0;
+  DiscoverFilterOptions _filterOptions = DiscoverFilterOptions.empty;
+  Set<int> _resultsOutIds = TeamResultRepo.getCachedResultsOutIds();
 
+  final ExpressiveSwipeCoordinator _swipeCoordinator =
+      ExpressiveSwipeCoordinator();
   final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
   final ValueNotifier<bool> _hasSearchText = ValueNotifier<bool>(false);
@@ -90,18 +99,75 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
   // Memoized filter pipeline (skips O(N) fuzzy search on unrelated rebuilds)
   List<EventModel>? _lastSourceRef;
+  List<EventModel>? _lastChipsSourceRef;
+  int _lastChipsTab = -1;
+  List<String> _cachedCategories = _fallbackAllCategories;
   String _lastQuery = '';
   int _lastTab = -1;
   int _lastCat = -1;
+  DiscoverFilterOptions _lastFilterOptions = DiscoverFilterOptions.empty;
   Set<int>? _lastFavRef;
   int _lastRegLen = -1;
+  int _lastResultsLen = -1;
   List<EventModel> _cachedEvents = const [];
 
-  List<String> get _currentCategories {
-    if (_mainTabIndex == 0) return _allCategories;
-    if (_mainTabIndex == 1) return _eventCategories;
-    return _competitionCategories;
+  List<String> _categoriesFor(List<EventModel> source) {
+    if (identical(source, _lastChipsSourceRef) &&
+        _mainTabIndex == _lastChipsTab) {
+      return _cachedCategories;
+    }
+    _lastChipsSourceRef = source;
+    _lastChipsTab = _mainTabIndex;
+
+    if (source.isEmpty) {
+      _cachedCategories = _mainTabIndex == 0
+          ? _fallbackAllCategories
+          : (_mainTabIndex == 1
+              ? _fallbackEventCategories
+              : _fallbackCompetitionCategories);
+      return _cachedCategories;
+    }
+
+    final chips = <String>['All', 'Liked', 'Registered'];
+    final types = <String>{};
+    final cats = <String>{};
+
+    for (final e in source) {
+      final isComp = e.eventType.toLowerCase().trim() == 'competition';
+      if (_mainTabIndex == 1 && isComp) continue;
+      if (_mainTabIndex == 2 && !isComp) continue;
+
+      final t = e.eventType.toLowerCase().trim();
+      final c = e.category.toLowerCase().trim();
+      if (t.isNotEmpty && t != 'competition') types.add(t);
+      if (c.isNotEmpty) cats.add(c);
+    }
+
+    if (_mainTabIndex == 0 || _mainTabIndex == 1) {
+      const preferredTypes = ['workshop', 'talk', 'general', 'conference'];
+      for (final t in preferredTypes) {
+        if (types.contains(t)) chips.add(formatApiEventType(t));
+      }
+      for (final t in types) {
+        if (!preferredTypes.contains(t)) chips.add(formatApiEventType(t));
+      }
+    }
+
+    if (_mainTabIndex == 0 || _mainTabIndex == 2) {
+      const preferredCats = ['cs_tech', 'general_tech', 'non_tech', 'other'];
+      for (final c in preferredCats) {
+        if (cats.contains(c)) chips.add(formatApiCategory(c));
+      }
+      for (final c in cats) {
+        if (!preferredCats.contains(c)) chips.add(formatApiCategory(c));
+      }
+    }
+
+    _cachedCategories = List<String>.unmodifiable(chips);
+    return _cachedCategories;
   }
+
+  List<String> get _currentCategories => _cachedCategories;
 
   @override
   void initState() {
@@ -109,10 +175,21 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     _searchController.addListener(_onSearchChanged);
     _searchFocusNode.addListener(_onFocusChanged);
     context.read<DiscoverBloc>().add(LoadEventsEvent());
+    _loadResultsOutIds();
+  }
+
+  Future<void> _loadResultsOutIds() async {
+    final ids = await TeamResultRepo.fetchResultsOutIds();
+    if (!mounted) return;
+    if (ids.length != _resultsOutIds.length ||
+        !ids.containsAll(_resultsOutIds)) {
+      setState(() => _resultsOutIds = ids);
+    }
   }
 
   @override
   void dispose() {
+    _swipeCoordinator.dispose();
     _scrollController.dispose();
     _searchShrinkT.dispose();
     _hasSearchText.dispose();
@@ -141,15 +218,23 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
   }
 
   bool _matchesCategoryChip(EventModel e, String chip) {
-    final c = chip.toLowerCase();
+    final c = chip.toLowerCase().trim();
     if (c == 'all' || c == 'liked' || c == 'registered') return true;
-    final cat = e.category.toLowerCase().trim();
-    final type = e.eventType.toLowerCase().trim();
-    final needle = c.endsWith('s') ? c.substring(0, c.length - 1) : c;
-    return cat == c ||
-        cat.contains(needle) ||
-        type == c ||
-        type.contains(needle);
+    final catLabel = formatApiCategory(e.category).toLowerCase().trim();
+    final typeLabel = formatApiEventType(e.eventType).toLowerCase().trim();
+    final catRaw = e.category.toLowerCase().trim();
+    final typeRaw = e.eventType.toLowerCase().trim();
+
+    if (c == 'gen tech' || c == 'gen-tech' || c == 'general_tech') {
+      return catRaw == 'general_tech' || catLabel == 'gen tech';
+    }
+    if (c == 'cs tech' || c == 'cs-tech' || c == 'cs_tech') {
+      return catRaw == 'cs_tech' || catLabel == 'cs tech';
+    }
+    if (c == 'non tech' || c == 'non-tech' || c == 'non_tech') {
+      return catRaw == 'non_tech' || catLabel == 'non tech';
+    }
+    return catLabel == c || typeLabel == c || catRaw == c || typeRaw == c;
   }
 
   List<EventModel> _computeFilteredEvents(
@@ -157,15 +242,19 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     Set<int> favIds,
     Set<int> registeredIds,
   ) {
+    final categories = _categoriesFor(source);
+    final safeCatIdx = _categoryIndex.clamp(0, categories.length - 1);
     final query = _searchController.text.trim().toLowerCase();
-    final selectedChip = _currentCategories[_categoryIndex];
+    final selectedChip = categories[safeCatIdx];
     final isLikedOnly = selectedChip == 'Liked';
     final isRegisteredOnly = selectedChip == 'Registered';
 
     if (identical(source, _lastSourceRef) &&
         query == _lastQuery &&
         _mainTabIndex == _lastTab &&
-        _categoryIndex == _lastCat &&
+        safeCatIdx == _lastCat &&
+        _filterOptions == _lastFilterOptions &&
+        _resultsOutIds.length == _lastResultsLen &&
         (!isLikedOnly || identical(favIds, _lastFavRef)) &&
         (!isRegisteredOnly || registeredIds.length == _lastRegLen)) {
       return _cachedEvents;
@@ -174,9 +263,11 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     _lastSourceRef = source;
     _lastQuery = query;
     _lastTab = _mainTabIndex;
-    _lastCat = _categoryIndex;
+    _lastCat = safeCatIdx;
+    _lastFilterOptions = _filterOptions;
     _lastFavRef = favIds;
     _lastRegLen = registeredIds.length;
+    _lastResultsLen = _resultsOutIds.length;
 
     final preFiltered = <EventModel>[];
     for (final e in source) {
@@ -190,6 +281,7 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
       final isComp = e.eventType.toLowerCase().contains('competition');
       if (_mainTabIndex == 1 && isComp) continue;
       if (_mainTabIndex == 2 && !isComp) continue;
+      if (!_filterOptions.matches(e, resultsOutIds: _resultsOutIds)) continue;
       preFiltered.add(e);
     }
 
@@ -203,35 +295,11 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
     final scored = <(EventModel, int)>[];
 
     for (final e in preFiltered) {
-      final name = e.name.toLowerCase().trim();
-      final nameTokens = name.split(_tokenSplitter);
-      final meta = '${e.category} ${e.eventType} ${e.venue}'
-          .toLowerCase()
-          .replaceAll('_', ' ');
-      final about = e.about.toLowerCase();
-
-      int score = 0;
-      if (name == query) {
-        score = 1000;
-      } else if (name.startsWith(query)) {
-        score = 900;
-      } else if (nameTokens.any((t) => t.startsWith(query))) {
-        score = 820;
-      } else if (name.contains(query)) {
-        score = 740;
-      } else if (meta.contains(query)) {
-        score = 550;
-      } else if (wordBoundaryRe.hasMatch(about)) {
-        score = 450;
-      } else if (about.contains(query)) {
-        score = 320;
-      } else {
-        final nameFuzzy = partialRatio(query, name);
-        final tokenFuzzy = tokenSetRatio(query, name);
-        final best = nameFuzzy > tokenFuzzy ? nameFuzzy : tokenFuzzy;
-        if (best >= 74) score = 100 + best;
-      }
-
+      final score = EventSearch.scoreEvent(
+        e,
+        query,
+        wordBoundaryRe: wordBoundaryRe,
+      );
       if (score > 0) scored.add((e, score));
     }
 
@@ -243,6 +311,31 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
     _cachedEvents = scored.map((pair) => pair.$1).toList(growable: false);
     return _cachedEvents;
+  }
+
+  void _openFilterSheet() {
+    HapticFeedback.selectionClick();
+    final state = context.read<DiscoverBloc>().state;
+    final allEvents = state is DiscoverLoaded
+        ? state.events
+        : (kDebugMode ? _debugPreviewExploreEvents : const <EventModel>[]);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.24),
+      builder: (sheetCtx) => PredictiveBackWrapper(
+        style: PredictiveBackStyle.sheet,
+        onBack: () => Navigator.of(sheetCtx).pop(),
+        child: DiscoverFilterSheet(
+          initial: _filterOptions,
+          allEvents: allEvents,
+          resultsOutIds: _resultsOutIds,
+          onApply: (next) => setState(() => _filterOptions = next),
+        ),
+      ),
+    );
   }
 
   void _openFirstMatchedEvent() {
@@ -473,6 +566,8 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                         categories: _currentCategories,
                         selectedCategoryIndex: _categoryIndex,
                         onCategorySelected: _onCategoryChanged,
+                        activeFilterCount: _filterOptions.activeCount,
+                        onOpenFilters: _openFilterSheet,
                       ),
                     ),
 
@@ -486,6 +581,8 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                       selectedCategoryIndex: _categoryIndex,
                       onMainTabChanged: _onMainTabChanged,
                       onCategorySelected: _onCategoryChanged,
+                      activeFilterCount: _filterOptions.activeCount,
+                      onOpenFilters: _openFilterSheet,
                     ),
                   ],
                 ),
@@ -499,9 +596,6 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
 
   Widget _buildEventsList(double topPad, double bottomPad) {
     final scheme = context.excelColors;
-    final selectedChip = _currentCategories[_categoryIndex];
-    final isLikedOnly = selectedChip == 'Liked';
-    final isRegisteredOnly = selectedChip == 'Registered';
 
     return BlocBuilder<DiscoverBloc, DiscoverState>(
       builder: (context, state) {
@@ -520,6 +614,12 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
         } else {
           baseEvents = const [];
         }
+
+        final categories = _categoriesFor(baseEvents);
+        final safeIdx = _categoryIndex.clamp(0, categories.length - 1);
+        final selectedChip = categories[safeIdx];
+        final isLikedOnly = selectedChip == 'Liked';
+        final isRegisteredOnly = selectedChip == 'Registered';
 
         // Only subscribe to Favorites / Profile streams when those filter chips are active
         Widget buildFilteredList(Set<int> favIds, Set<int> regIds) {
@@ -565,7 +665,6 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                   parent: BouncingScrollPhysics(),
                 ),
                 cacheExtent: 600,
-                prototypeItem: DiscoverCard(event: events.first),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.manual,
                 padding: EdgeInsets.fromLTRB(
@@ -580,6 +679,10 @@ class _DiscoverScreenViewState extends State<DiscoverScreenView> {
                   return DiscoverCard(
                     key: ValueKey<int>(event.id),
                     event: event,
+                    index: index,
+                    totalCount: events.length,
+                    swipeCoordinator: _swipeCoordinator,
+                    hasResults: _resultsOutIds.contains(event.id),
                   );
                 },
               ),
@@ -619,6 +722,8 @@ class _DiscoverTopHeader extends StatelessWidget {
   final List<String> categories;
   final int selectedCategoryIndex;
   final ValueChanged<int> onCategorySelected;
+  final int activeFilterCount;
+  final VoidCallback onOpenFilters;
 
   const _DiscoverTopHeader({
     required this.scheme,
@@ -632,6 +737,8 @@ class _DiscoverTopHeader extends StatelessWidget {
     required this.categories,
     required this.selectedCategoryIndex,
     required this.onCategorySelected,
+    required this.activeFilterCount,
+    required this.onOpenFilters,
   });
 
   @override
@@ -835,6 +942,8 @@ class _DiscoverTopHeader extends StatelessWidget {
                               categories: categories,
                               selectedIndex: selectedCategoryIndex,
                               onSelected: onCategorySelected,
+                              activeFilterCount: activeFilterCount,
+                              onOpenFilters: onOpenFilters,
                             ),
                           ),
                         ),
@@ -857,6 +966,8 @@ class _DiscoverBottomControls extends StatefulWidget {
   final int selectedCategoryIndex;
   final ValueChanged<int> onMainTabChanged;
   final ValueChanged<int> onCategorySelected;
+  final int activeFilterCount;
+  final VoidCallback onOpenFilters;
 
   const _DiscoverBottomControls({
     required this.scheme,
@@ -867,6 +978,8 @@ class _DiscoverBottomControls extends StatefulWidget {
     required this.selectedCategoryIndex,
     required this.onMainTabChanged,
     required this.onCategorySelected,
+    required this.activeFilterCount,
+    required this.onOpenFilters,
   });
 
   @override
@@ -1006,6 +1119,8 @@ class _DiscoverBottomControlsState extends State<_DiscoverBottomControls> {
                             categories: widget.categories,
                             selectedIndex: widget.selectedCategoryIndex,
                             onSelected: widget.onCategorySelected,
+                            activeFilterCount: widget.activeFilterCount,
+                            onOpenFilters: widget.onOpenFilters,
                           ),
                         )
                       : const SizedBox(width: double.infinity, height: 0),
@@ -1047,17 +1162,22 @@ class _DiscoverCategoryChips extends StatelessWidget {
   final List<String> categories;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final int activeFilterCount;
+  final VoidCallback onOpenFilters;
 
   const _DiscoverCategoryChips({
     required this.categories,
     required this.selectedIndex,
     required this.onSelected,
+    required this.activeFilterCount,
+    required this.onOpenFilters,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.excelColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasFilters = activeFilterCount > 0;
 
     return SizedBox(
       height: 28,
@@ -1065,13 +1185,65 @@ class _DiscoverCategoryChips extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.zero,
-        itemCount: categories.length,
+        itemCount: categories.length + 1,
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (context, index) {
-          final label = categories[index];
-          final isSelected = selectedIndex == index;
+          if (index == 0) {
+            return GestureDetector(
+              onTap: onOpenFilters,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: ExcelMotion.easeOut,
+                padding: EdgeInsets.symmetric(
+                  horizontal: hasFilters ? 10 : 9,
+                ),
+                decoration: BoxDecoration(
+                  color: hasFilters
+                      ? scheme.primary
+                      : (isDark
+                              ? const Color(0xFF2A2931)
+                              : const Color(0xFFE7DFEC))
+                          .withValues(alpha: 0.90),
+                  borderRadius: ExcelRadius.pill,
+                  border: Border.all(
+                    color: hasFilters
+                        ? Colors.white.withValues(alpha: 0.24)
+                        : Colors.black.withValues(alpha: 0.09),
+                    width: 0.8,
+                  ),
+                ),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: hasFilters ? Colors.white : scheme.onSurface,
+                      ),
+                      if (hasFilters) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '$activeFilterCount',
+                          style: ExcelTypography.labelSm(color: Colors.white)
+                              .copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+
+          final chipIndex = index - 1;
+          final label = categories[chipIndex];
+          final isSelected = selectedIndex == chipIndex;
           return GestureDetector(
-            onTap: () => onSelected(index),
+            onTap: () => onSelected(chipIndex),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               curve: ExcelMotion.easeOut,

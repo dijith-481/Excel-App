@@ -6,7 +6,9 @@ import 'package:excelapp2025/core/favorites/favorites_state.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
 import 'package:excelapp2025/core/theme/excel_typography.dart';
+import 'package:excelapp2025/core/utils/event_search.dart';
 import 'package:excelapp2025/core/widgets/excel_monochrome_loader.dart';
+import 'package:excelapp2025/core/widgets/expressive_swipe_group.dart';
 import 'package:excelapp2025/core/widgets/predictive_back_wrapper.dart';
 import 'package:excelapp2025/core/widgets/pull_to_search_indicator.dart';
 import 'package:excelapp2025/features/calendar/bloc/calendar_bloc.dart';
@@ -26,7 +28,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class CalendarScreen extends StatelessWidget {
@@ -51,8 +52,6 @@ class CalendarScreenView extends StatefulWidget {
 }
 
 class _CalendarScreenViewState extends State<CalendarScreenView> {
-  static final RegExp _tokenSplitter = RegExp(r'[\s_\-]+');
-
   static const List<String> _filters = [
     'All',
     'Liked',
@@ -62,11 +61,20 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
     'Evening',
   ];
 
+  static final List<DateTime> _excelDays = [
+    DateTime(2027, 1, 15), // Day 0
+    DateTime(2027, 1, 16), // Day 1
+    DateTime(2027, 1, 17), // Day 2
+    DateTime(2027, 1, 18), // Day 3
+  ];
+
   int _filterIndex = 0;
-  int _selectedDaySlot = 0; // 0 = All, 1 = Day 1, 2 = Day 2, 3 = Day 3
+  int _selectedDaySlot = 0; // 0 = All, 1 = Day 0 (Jan 15), 2 = Day 1, 3 = Day 2, 4 = Day 3
   bool _didApplyInitialDay = false;
   int _lastFocusTick = 0;
 
+  final ExpressiveSwipeCoordinator _swipeCoordinator =
+      ExpressiveSwipeCoordinator();
   final ValueNotifier<double> _pullSearchProgress = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _searchShrinkT = ValueNotifier<double>(0.0);
   final ValueNotifier<bool> _hasSearchText = ValueNotifier<bool>(false);
@@ -93,6 +101,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
 
   @override
   void dispose() {
+    _swipeCoordinator.dispose();
     _scrollController.dispose();
     _searchShrinkT.dispose();
     _hasSearchText.dispose();
@@ -234,14 +243,16 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
   }
 
   List<DateTime> _resolveDays(CalendarState state) {
+    final days = <DateTime>[..._excelDays];
     if (state is CalendarLoaded && state.availableDates.isNotEmpty) {
-      return state.availableDates.take(3).toList();
+      for (final d in state.availableDates) {
+        if (!days.any((existing) => existing.isSameDay(d))) {
+          days.add(DateTime(d.year, d.month, d.day));
+        }
+      }
+      days.sort();
     }
-    return [
-      DateTime(2027, 1, 15),
-      DateTime(2027, 1, 16),
-      DateTime(2027, 1, 17),
-    ];
+    return days;
   }
 
   void _applyInitialDayAndScroll(
@@ -304,28 +315,7 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
 
     final scored = <(CalendarEventModel, int)>[];
     for (final e in preFiltered) {
-      final name = e.name.toLowerCase().trim();
-      final nameTokens = name.split(_tokenSplitter);
-      final venue = e.venue.toLowerCase();
-
-      int score = 0;
-      if (name == query) {
-        score = 1000;
-      } else if (name.startsWith(query)) {
-        score = 900;
-      } else if (nameTokens.any((t) => t.startsWith(query))) {
-        score = 820;
-      } else if (name.contains(query)) {
-        score = 740;
-      } else if (venue.contains(query)) {
-        score = 550;
-      } else {
-        final nameFuzzy = partialRatio(query, name);
-        final tokenFuzzy = tokenSetRatio(query, name);
-        final best = nameFuzzy > tokenFuzzy ? nameFuzzy : tokenFuzzy;
-        if (best >= 74) score = 100 + best;
-      }
-
+      final score = EventSearch.scoreCalendarEvent(e, query);
       if (score > 0) scored.add((e, score));
     }
 
@@ -624,13 +614,18 @@ class _CalendarScreenViewState extends State<CalendarScreenView> {
           ),
           itemCount: events.length,
           itemBuilder: (context, index) => CalendarCard(
-            key: ValueKey<int>(events[index].id),
+            key: ValueKey<String>(
+              '${events[index].id}-${events[index].roundId}-${events[index].datetime.millisecondsSinceEpoch}',
+            ),
             event: events[index],
             accent: EventLogoService.accentColor(
               eventId: events[index].id,
               eventName: events[index].name,
             ),
             showLineBelow: index < events.length - 1,
+            index: index,
+            totalCount: events.length,
+            swipeCoordinator: _swipeCoordinator,
           ),
         ),
       ),
@@ -1007,12 +1002,22 @@ class _CalendarBottomControlsState extends State<_CalendarBottomControls> {
                               child: Row(
                                 children: List.generate(totalTabs, (slot) {
                                   final active = slot == widget.activeSlot;
-                                  final label = slot == 0
-                                      ? 'All'
-                                      : (widget.days[slot - 1]
-                                              .isSameDay(DateTime.now())
-                                          ? 'Today'
-                                          : 'Day $slot');
+                                  String label;
+                                  if (slot == 0) {
+                                    label = 'All';
+                                  } else {
+                                    final d = widget.days[slot - 1];
+                                    if (d.isSameDay(DateTime.now())) {
+                                      label = 'Today';
+                                    } else if (d.year == 2027 &&
+                                        d.month == 1 &&
+                                        d.day >= 15 &&
+                                        d.day <= 18) {
+                                      label = 'Day ${d.day - 15}';
+                                    } else {
+                                      label = 'Day ${slot - 1}';
+                                    }
+                                  }
                                   return Expanded(
                                     child: GestureDetector(
                                       behavior: HitTestBehavior.opaque,

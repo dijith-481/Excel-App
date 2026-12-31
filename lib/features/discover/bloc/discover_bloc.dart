@@ -76,66 +76,38 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     Emitter<DiscoverState> emit,
   ) {
     if (state is DiscoverLoaded) {
+      final rawFilter = event.category.toLowerCase().trim();
+      final normFilter = rawFilter.replaceAll('-', '_').replaceAll(' ', '_');
       List<EventModel> filtered = _allEvents;
 
       if (event.type.toLowerCase() == 'events') {
-        // Events tab logic
-        if (event.category.toLowerCase() == 'all') {
-          // Show everything except competitions
-          filtered = filtered
-              .where((e) => e.eventType.toLowerCase() != 'competition')
-              .toList();
-        } else if (event.category.toLowerCase() == 'workshops') {
-          // Show only workshops
-          filtered = filtered
-              .where((e) => e.eventType.toLowerCase() == 'workshop')
-              .toList();
-        } else if (event.category.toLowerCase() == 'talks') {
-          // Show only talks
-          filtered = filtered
-              .where((e) => e.eventType.toLowerCase() == 'talk')
-              .toList();
-        } else if (event.category.toLowerCase() == 'general') {
-          // Show only general events
-          filtered = filtered
-              .where((e) => e.eventType.toLowerCase() == 'general')
-              .toList();
-        }
+        filtered = filtered
+            .where((e) => e.eventType.toLowerCase() != 'competition')
+            .toList();
       } else if (event.type.toLowerCase() == 'competitions') {
-        // Competitions tab logic
-        if (event.category.toLowerCase() == 'all') {
-          // Show all competitions
-          filtered = filtered
-              .where((e) => e.eventType.toLowerCase() == 'competition')
-              .toList();
-        } else if (event.category.toLowerCase() == 'cs-tech') {
-          // Show competitions with cs_tech category
-          filtered = filtered
-              .where(
-                (e) =>
-                    e.eventType.toLowerCase() == 'competition' &&
-                    e.category.toLowerCase() == 'cs_tech',
-              )
-              .toList();
-        } else if (event.category.toLowerCase() == 'gen-tech') {
-          // Show competitions with general_tech category
-          filtered = filtered
-              .where(
-                (e) =>
-                    e.eventType.toLowerCase() == 'competition' &&
-                    e.category.toLowerCase() == 'general_tech',
-              )
-              .toList();
-        } else if (event.category.toLowerCase() == 'non-tech') {
-          // Show competitions with non_tech category
-          filtered = filtered
-              .where(
-                (e) =>
-                    e.eventType.toLowerCase() == 'competition' &&
-                    e.category.toLowerCase() == 'non_tech',
-              )
-              .toList();
-        }
+        filtered = filtered
+            .where((e) => e.eventType.toLowerCase() == 'competition')
+            .toList();
+      }
+
+      if (normFilter != 'all' && normFilter.isNotEmpty) {
+        filtered = filtered.where((e) {
+          final cat = e.category.toLowerCase().trim();
+          final type = e.eventType.toLowerCase().trim();
+          if (normFilter == 'gen_tech' || normFilter == 'general_tech') {
+            return cat == 'general_tech' || cat == 'gen_tech';
+          }
+          if (normFilter == 'workshops' || normFilter == 'workshop') {
+            return type == 'workshop';
+          }
+          if (normFilter == 'talks' || normFilter == 'talk') {
+            return type == 'talk';
+          }
+          if (normFilter == 'conferences' || normFilter == 'conference') {
+            return type == 'conference';
+          }
+          return cat == normFilter || type == normFilter;
+        }).toList();
       }
 
       emit(DiscoverLoaded(events: _allEvents, filteredEvents: filtered));

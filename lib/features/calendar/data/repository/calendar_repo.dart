@@ -55,10 +55,16 @@ class CalendarRepo {
       final allEvents = <CalendarEventModel>[];
 
       for (final dayData in data) {
+        final dayNum = (dayData['day'] as num?)?.toInt();
         final events = dayData['events'] as List<dynamic>? ?? [];
         for (final eventJson in events) {
           try {
-            allEvents.add(CalendarEventModel.fromJson(eventJson));
+            allEvents.add(
+              CalendarEventModel.fromJson(
+                eventJson as Map<String, dynamic>,
+                fallbackDay: dayNum,
+              ),
+            );
           } catch (e) {
             log('Error parsing event: $e');
           }

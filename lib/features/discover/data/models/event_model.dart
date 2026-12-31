@@ -6,6 +6,7 @@ class EventModel {
   final String category;
   final String venue;
   final bool? needRegistration; // nullable
+  final bool needVolunteerForm;
   final int? day; // nullable
   final DateTime datetime;
   final int? prizeMoney; // nullable
@@ -16,6 +17,8 @@ class EventModel {
   final int? eventHead2Id;
   final EventHead? eventHead2;
 
+  static const Duration registrationEndBuffer = Duration(hours: 2);
+
   EventModel({
     required this.id,
     required this.name,
@@ -24,6 +27,7 @@ class EventModel {
     required this.category,
     required this.venue,
     required this.needRegistration,
+    this.needVolunteerForm = false,
     required this.day,
     required this.datetime,
     required this.prizeMoney,
@@ -35,6 +39,16 @@ class EventModel {
     required this.eventHead2,
   });
 
+  /// True once the event has started and the 2-hour grace buffer has elapsed.
+  bool get isEnded =>
+      DateTime.now().isAfter(datetime.toLocal().add(registrationEndBuffer));
+
+  /// True if registration should be surfaced for this event.
+  bool get isRegistrationAvailable => (needRegistration ?? false) && !isEnded;
+
+  /// True when the event has a non-zero prize pool.
+  bool get hasPrizePool => (prizeMoney ?? 0) > 0;
+
   factory EventModel.fromJson(Map<String, dynamic> json) {
     return EventModel(
       id: json['id'] as int,
@@ -44,6 +58,7 @@ class EventModel {
       category: json['category'] as String,
       venue: json['venue'] as String,
       needRegistration: json['needRegistration'] as bool?,
+      needVolunteerForm: json['needVolunteerForm'] as bool? ?? false,
       day: json['day'] as int?,
       datetime: json['datetime'] != null
           ? DateTime.parse(json['datetime'] as String)
@@ -71,6 +86,7 @@ class EventModel {
       'category': category,
       'venue': venue,
       'needRegistration': needRegistration,
+      'needVolunteerForm': needVolunteerForm,
       'day': day,
       'datetime': datetime.toIso8601String(),
       'prizeMoney': prizeMoney,

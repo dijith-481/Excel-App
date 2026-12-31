@@ -23,14 +23,18 @@ class EventDetailModel {
   final int eventStatusId;
   final String eventStatus;
   final int numberOfRounds;
-  final int currentRound;
+  final int? currentRound;
   final bool needRegistration;
+  final bool needVolunteerForm;
+  final int referralPoints;
   final bool? registrationOpen;
   final DateTime? registrationEndDate;
   final String? button;
   final String? registrationLink;
   final List<Round> rounds;
   final dynamic registration;
+
+  static const Duration registrationEndBuffer = Duration(hours: 2);
 
   EventDetailModel({
     required this.id,
@@ -59,6 +63,8 @@ class EventDetailModel {
     required this.numberOfRounds,
     required this.currentRound,
     required this.needRegistration,
+    this.needVolunteerForm = false,
+    this.referralPoints = 0,
     required this.registrationOpen,
     required this.registrationEndDate,
     required this.button,
@@ -66,6 +72,26 @@ class EventDetailModel {
     required this.rounds,
     required this.registration,
   });
+
+  /// Filters out epoch sentinel dates such as `1970-01-01T05:30:00`.
+  DateTime? get validRegistrationEndDate {
+    final end = registrationEndDate;
+    if (end == null || end.year <= 1971) return null;
+    return end.toLocal();
+  }
+
+  /// True once the event has started and the 2-hour grace buffer has elapsed.
+  bool get isEnded =>
+      DateTime.now().isAfter(datetime.toLocal().add(registrationEndBuffer));
+
+  /// True if registration is closed by time, flag, or valid deadline.
+  bool get isRegistrationClosed {
+    if (isEnded) return true;
+    if (registrationOpen == false) return true;
+    final end = validRegistrationEndDate;
+    if (end != null && DateTime.now().isAfter(end)) return true;
+    return false;
+  }
 
   factory EventDetailModel.fromJson(Map<String, dynamic> json) {
     return EventDetailModel(
@@ -99,8 +125,10 @@ class EventDetailModel {
       eventStatusId: json['eventStatusId'] as int? ?? 0,
       eventStatus: json['eventStatus'] as String? ?? '',
       numberOfRounds: json['numberOfRounds'] as int? ?? 0,
-      currentRound: json['currentRound'] as int? ?? 0,
+      currentRound: json['currentRound'] as int?,
       needRegistration: json['needRegistration'] as bool? ?? false,
+      needVolunteerForm: json['needVolunteerForm'] as bool? ?? false,
+      referralPoints: json['referralPoints'] as int? ?? 0,
       registrationOpen: json['registrationOpen'] as bool?,
       registrationEndDate: json['registrationEndDate'] != null
           ? DateTime.parse(json['registrationEndDate'] as String)

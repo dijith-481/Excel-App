@@ -180,6 +180,24 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
               final regLink = loadedEvent?.registrationLink ?? '';
               final isRegistered = loadedEvent?.registration != null;
               final isLoading = state is RegistrationLoading;
+              final isEnded = loadedEvent?.isEnded ?? preview?.isEnded ?? false;
+              final isRegistrationClosed =
+                  loadedEvent?.isRegistrationClosed ?? isEnded;
+              final needRegistration =
+                  loadedEvent?.needRegistration ??
+                      preview?.needRegistration ??
+                      true;
+              final buttonLabel = (loadedEvent?.button ?? '').trim();
+              final eventStatus = (loadedEvent?.eventStatus ?? '').trim();
+              final day = loadedEvent?.day ?? preview?.day;
+              final numberOfRounds = loadedEvent?.numberOfRounds ?? 0;
+              final currentRound = loadedEvent?.currentRound;
+              final referralPoints = loadedEvent?.referralPoints ?? 0;
+              final needVolunteerForm =
+                  loadedEvent?.needVolunteerForm ??
+                      preview?.needVolunteerForm ??
+                      false;
+              final rounds = loadedEvent?.rounds ?? const <Round>[];
 
               final accent =
                   preview != null ? eventAccentColor(preview) : scheme.primary;
@@ -215,6 +233,17 @@ class _EventDetailScreenViewState extends State<EventDetailScreenView> {
                   }
                 },
                 isRegistered: isRegistered,
+                isEnded: isEnded,
+                isRegistrationClosed: isRegistrationClosed,
+                needRegistration: needRegistration,
+                buttonLabel: buttonLabel,
+                eventStatus: eventStatus,
+                day: day,
+                numberOfRounds: numberOfRounds,
+                currentRound: currentRound,
+                referralPoints: referralPoints,
+                needVolunteerForm: needVolunteerForm,
+                rounds: rounds,
                 registrationData: loadedEvent?.registration,
                 isLoading: isLoading,
                 onRegister: () {
@@ -301,6 +330,17 @@ class _EventDetailSheetLayout extends StatefulWidget {
   final int selectedTabIndex;
   final ValueChanged<int> onTabSelected;
   final bool isRegistered;
+  final bool isEnded;
+  final bool isRegistrationClosed;
+  final bool needRegistration;
+  final String buttonLabel;
+  final String eventStatus;
+  final int? day;
+  final int numberOfRounds;
+  final int? currentRound;
+  final int referralPoints;
+  final bool needVolunteerForm;
+  final List<Round> rounds;
   final dynamic registrationData;
   final bool isLoading;
   final VoidCallback onRegister;
@@ -328,6 +368,17 @@ class _EventDetailSheetLayout extends StatefulWidget {
     required this.selectedTabIndex,
     required this.onTabSelected,
     required this.isRegistered,
+    this.isEnded = false,
+    this.isRegistrationClosed = false,
+    this.needRegistration = true,
+    this.buttonLabel = '',
+    this.eventStatus = '',
+    this.day,
+    this.numberOfRounds = 0,
+    this.currentRound,
+    this.referralPoints = 0,
+    this.needVolunteerForm = false,
+    this.rounds = const [],
     this.registrationData,
     required this.isLoading,
     required this.onRegister,
@@ -1418,7 +1469,13 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                             borderRadius: BorderRadius.circular(
                               _teamExpanded ? 24.0 : 38.0,
                             ),
-                            onTap: (widget.isLoading || _isCheckingReg)
+                            onTap: (widget.isLoading ||
+                                    _isCheckingReg ||
+                                    (!(_liveRegistered ||
+                                            widget.isRegistered) &&
+                                        (widget.isEnded ||
+                                            widget.isRegistrationClosed ||
+                                            !widget.needRegistration)))
                                 ? null
                                 : _onRegisterTap,
                             child: Stack(
@@ -1477,7 +1534,15 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                           : (_isLoadingTeam
                                                               ? 'LOADING TEAM…'
                                                               : 'REGISTERED'))
-                                                      : 'REGISTER NOW',
+                                                      : widget.isEnded
+                                                          ? 'EVENT ENDED'
+                                                          : widget.isRegistrationClosed
+                                                              ? 'REG CLOSED'
+                                                              : !widget.needRegistration
+                                                                  ? 'OPEN ENTRY'
+                                                                  : (widget.buttonLabel.isNotEmpty
+                                                                      ? widget.buttonLabel.toUpperCase()
+                                                                      : 'REGISTER NOW'),
                                               style: ExcelTypography.flex(
                                                 fontSize: lerpDouble(
                                                   18.0,
@@ -2290,6 +2355,103 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             color: scheme.onSurfaceVariant,
           ).copyWith(height: 1.55),
         ),
+        if (widget.eventStatus.isNotEmpty ||
+            widget.day != null ||
+            widget.numberOfRounds > 0 ||
+            widget.referralPoints > 0 ||
+            widget.needVolunteerForm) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (widget.day != null)
+                _metaChip(
+                  scheme,
+                  widget.accent,
+                  widget.day == 0
+                      ? 'Day 0 · Jan 15'
+                      : 'Day ${widget.day} · Jan ${15 + widget.day!}',
+                ),
+              if (widget.eventStatus.isNotEmpty)
+                _metaChip(
+                  scheme,
+                  widget.accent,
+                  widget.eventStatus
+                      .replaceAll('_', ' ')
+                      .split(RegExp(r'\s+'))
+                      .map((w) => w.isEmpty
+                          ? w
+                          : '${w[0].toUpperCase()}${w.substring(1)}')
+                      .join(' '),
+                ),
+              if (widget.numberOfRounds > 0)
+                _metaChip(
+                  scheme,
+                  widget.accent,
+                  widget.currentRound != null && widget.currentRound! > 0
+                      ? 'Round ${widget.currentRound}/${widget.numberOfRounds}'
+                      : '${widget.numberOfRounds} Rounds',
+                ),
+              if (widget.referralPoints > 0)
+                _metaChip(
+                  scheme,
+                  widget.accent,
+                  '${widget.referralPoints} Referral pts',
+                ),
+              if (widget.needVolunteerForm)
+                _metaChip(scheme, widget.accent, 'Volunteer Form'),
+            ],
+          ),
+        ],
+        if (widget.rounds.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Rounds',
+            style: ExcelTypography.flex(
+              fontSize: 15,
+              wght: 800,
+              wdth: 102,
+              rond: 60,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...widget.rounds.map((r) {
+            final label = (r.round ?? '').trim().isNotEmpty
+                ? r.round!.trim()
+                : 'Round ${r.id}';
+            final dayText = r.day != null ? 'Day ${r.day}' : '';
+            final dtText = r.datetime != null
+                ? DateFormat('MMM d, h:mm a').format(r.datetime!.toLocal())
+                : '';
+            final sub = [dayText, dtText].where((s) => s.isNotEmpty).join(' · ');
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: widget.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      sub.isNotEmpty ? '$label — $sub' : label,
+                      style: ExcelTypography.bodySm(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
         if (_results != null && _results!.results.isNotEmpty) ...[
           const SizedBox(height: 18),
           EventResultsCard(
@@ -2298,6 +2460,27 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
           ),
         ],
       ],
+    );
+  }
+
+  Widget _metaChip(ColorScheme scheme, Color accent, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: ExcelRadius.pill,
+        border: Border.all(
+          color: accent.withValues(alpha: 0.22),
+          width: 0.8,
+        ),
+      ),
+      child: Text(
+        label,
+        style: ExcelTypography.labelSm(color: accent).copyWith(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }

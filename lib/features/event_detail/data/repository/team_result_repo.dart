@@ -100,6 +100,52 @@ class TeamResultRepo {
   static final Map<int, (EventResultsResponse, DateTime)> _resultsCache = {};
   static final Map<int, (Map<String, dynamic>, DateTime)> _teamCache = {};
   static final Map<int, (Map<String, dynamic>, DateTime)> _regStatusCache = {};
+  static (Set<int>, DateTime)? _resultsOutIdsCache;
+
+  /// Synchronous cached lookup for an event's results (null if not fetched).
+  static EventResultsResponse? getCachedResults(int eventId) {
+    final cached = _resultsCache[eventId];
+    return cached?.$1;
+  }
+
+  /// Synchronous cached lookup for event IDs that have winners published.
+  static Set<int> getCachedResultsOutIds() {
+    return _resultsOutIdsCache?.$1 ?? const {};
+  }
+
+  /// Fetches `GET /api/events/results_out` once (SWR cached for 2 minutes)
+  /// so event cards can show winner indicators without N+1 calls.
+  static Future<Set<int>> fetchResultsOutIds() async {
+    final cached = _resultsOutIdsCache;
+    if (cached != null &&
+        DateTime.now().difference(cached.$2) <= _staleAfter) {
+      return cached.$1;
+    }
+    try {
+      final res = await ApiService.get(
+        ApiRoutes.resultsOut,
+        baseUrl: ApiService.eventsTestingUrl,
+      );
+      final ids = <int>{};
+      if (res is List) {
+        for (final item in res) {
+          if (item is int) {
+            ids.add(item);
+          } else if (item is Map<String, dynamic>) {
+            final id = (item['id'] as num?)?.toInt() ??
+                (item['eventId'] as num?)?.toInt();
+            if (id != null && id > 0) ids.add(id);
+          }
+        }
+      }
+      final unmod = Set<int>.unmodifiable(ids);
+      _resultsOutIdsCache = (unmod, DateTime.now());
+      return unmod;
+    } catch (e) {
+      debugPrint('[TeamResultRepo] fetchResultsOutIds failed: $e');
+      return _resultsOutIdsCache?.$1 ?? const {};
+    }
+  }
 
   static void invalidateTeamCache([int? teamId]) {
     if (teamId != null) {
