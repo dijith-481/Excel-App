@@ -127,8 +127,10 @@ class MyApp extends StatelessWidget {
             theme: ExcelTheme.light(),
             darkTheme: ExcelTheme.dark(),
             themeMode: themeMode,
-            themeAnimationDuration: const Duration(milliseconds: 280),
-            themeAnimationCurve: Curves.easeOutCubic,
+            // Switch instantaneously so every Theme.of(context).brightness
+            // consumer and surface token flips atomically on frame 0 (no
+            // mid-lerp grey frames or stale dark/light wallpaper checks).
+            themeAnimationDuration: Duration.zero,
             // Never layer `/welcome` underneath `/home`: when onboarding is
             // already completed, `/` itself IS `MainNavigationScreen`!
             home: showOnboarding

@@ -4,8 +4,10 @@ import 'dart:ui' as ui;
 import 'package:excelapp2025/core/services/device_perf_service.dart';
 import 'package:excelapp2025/core/theme/excel_theme.dart';
 import 'package:excelapp2025/core/theme/excel_tokens.dart';
+import 'package:excelapp2025/core/theme/theme_cubit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class BakedBgPair {
   final ui.Image sharp;
@@ -41,22 +43,55 @@ class ExcelBackgroundCache {
       _cache[_key(isDark, showWatermark, DevicePerfService.instance.tier)]
           ?.blurred;
 
+  static bool _resolveIsDark(BuildContext context) {
+    try {
+      return context.read<ThemeCubit>().state == ThemeMode.dark;
+    } catch (_) {
+      return Theme.of(context).brightness == Brightness.dark;
+    }
+  }
+
   static Future<void> prebake(
     BuildContext context, {
     bool showWatermark = true,
-  }) {
+  }) async {
     final size = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final scheme = context.excelColors;
-    final surfaces = context.excelSurfaces;
-    return ensureBaked(
+    final isDark = _resolveIsDark(context);
+
+    // Always bake with the exact canonical theme tokens (never the lerped
+    // AnimatedTheme color during a Light <-> Dark transition!).
+    final activeSurface = isDark
+        ? ExcelColors.darkScheme.surface
+        : ExcelColors.lightScheme.surface;
+    final activeWm = isDark
+        ? ExcelSurfaceTokens.dark().watermarkOpacity
+        : ExcelSurfaceTokens.light().watermarkOpacity;
+
+    await ensureBaked(
       logicalSize: size,
       dpr: dpr,
       isDark: isDark,
       showWatermark: showWatermark,
-      surfaceColor: scheme.surface,
-      watermarkOpacity: surfaces.watermarkOpacity,
+      surfaceColor: activeSurface,
+      watermarkOpacity: activeWm,
+    );
+
+    // Warm the opposite theme in the background so Light <-> Dark toggles are 0ms.
+    final otherDark = !isDark;
+    unawaited(
+      ensureBaked(
+        logicalSize: size,
+        dpr: dpr,
+        isDark: otherDark,
+        showWatermark: showWatermark,
+        surfaceColor: otherDark
+            ? ExcelColors.darkScheme.surface
+            : ExcelColors.lightScheme.surface,
+        watermarkOpacity: otherDark
+            ? ExcelSurfaceTokens.dark().watermarkOpacity
+            : ExcelSurfaceTokens.light().watermarkOpacity,
+      ),
     );
   }
 
@@ -267,6 +302,7 @@ class ExcelAmbientBackground extends StatefulWidget {
 
 class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
   ui.Image? _baked;
+  String? _bakedKey;
   String? _activeKey;
 
   @override
@@ -282,21 +318,33 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
   }
 
   void _onTierChanged() {
-    if (mounted) _resolveTexture();
+    if (mounted) {
+      _resolveTexture(isDark: _readIsDark(context));
+    }
+  }
+
+  bool _readIsDark(BuildContext context, {bool listen = false}) {
+    try {
+      final cubit = listen
+          ? context.watch<ThemeCubit>()
+          : context.read<ThemeCubit>();
+      return cubit.state == ThemeMode.dark;
+    } catch (_) {
+      return Theme.of(context).brightness == Brightness.dark;
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolveTexture();
+    _resolveTexture(isDark: _readIsDark(context));
   }
 
-  void _resolveTexture() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  void _resolveTexture({required bool isDark}) {
     final tier = DevicePerfService.instance.tier;
     final key =
         '${isDark ? "d" : "l"}_${widget.showWatermark}_${widget.usePreblurred}_${tier.index}';
-    if (_activeKey == key && _baked != null) return;
+    if (_activeKey == key && _bakedKey == key && _baked != null) return;
     _activeKey = key;
 
     final syncImg = widget.usePreblurred
@@ -310,16 +358,29 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
           );
 
     if (syncImg != null) {
-      if (_baked != syncImg) {
-        setState(() => _baked = syncImg);
+      if (_baked != syncImg || _bakedKey != key) {
+        setState(() {
+          _baked = syncImg;
+          _bakedKey = key;
+        });
       }
       return;
     }
 
+    // Never keep displaying the wrong-theme baked texture while the new theme bakes.
+    if (_bakedKey != key && _baked != null) {
+      _baked = null;
+      _bakedKey = null;
+    }
+
     final size = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final surface = context.excelColors.surface;
-    final wmAlpha = context.excelSurfaces.watermarkOpacity;
+    final surface = isDark
+        ? ExcelColors.darkScheme.surface
+        : ExcelColors.lightScheme.surface;
+    final wmAlpha = isDark
+        ? ExcelSurfaceTokens.dark().watermarkOpacity
+        : ExcelSurfaceTokens.light().watermarkOpacity;
 
     ExcelBackgroundCache.ensureBaked(
       logicalSize: size,
@@ -332,29 +393,54 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
       if (!mounted || _activeKey != key) return;
       setState(() {
         _baked = widget.usePreblurred ? pair.blurred : pair.sharp;
+        _bakedKey = key;
       });
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.excelColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = _readIsDark(context, listen: true);
+    final tier = DevicePerfService.instance.tier;
+    final key =
+        '${isDark ? "d" : "l"}_${widget.showWatermark}_${widget.usePreblurred}_${tier.index}';
+    final syncImg = (_bakedKey == key && _baked != null)
+        ? _baked
+        : (widget.usePreblurred
+            ? ExcelBackgroundCache.getBlurredSync(
+                isDark: isDark,
+                showWatermark: widget.showWatermark,
+              )
+            : ExcelBackgroundCache.getSharpSync(
+                isDark: isDark,
+                showWatermark: widget.showWatermark,
+              ));
+    final activeSurface = isDark
+        ? ExcelColors.darkScheme.surface
+        : ExcelColors.lightScheme.surface;
+
+    if (syncImg == null && _activeKey != key) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resolveTexture(isDark: isDark);
+      });
+    }
 
     return Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
-          child: _baked != null
+          child: syncImg != null
               ? RawImage(
-                  image: _baked,
+                  key: ValueKey('baked-bg-$key'),
+                  image: syncImg,
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.low,
                 )
               : Stack(
+                  key: ValueKey('fallback-bg-$key'),
                   fit: StackFit.expand,
                   children: [
-                    ColoredBox(color: scheme.surface),
+                    ColoredBox(color: activeSurface),
                     Opacity(
                       opacity: isDark ? 0.24 : 0.58,
                       child: Image.asset(
