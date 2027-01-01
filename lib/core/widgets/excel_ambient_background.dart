@@ -155,7 +155,7 @@ class ExcelBackgroundCache {
       bgSrc,
       rect,
       Paint()
-        ..color = Colors.white.withValues(alpha: isDark ? 0.44 : 0.58)
+        ..color = Colors.white.withValues(alpha: isDark ? 0.24 : 0.58)
         ..filterQuality = FilterQuality.medium,
     );
 
@@ -176,13 +176,13 @@ class ExcelBackgroundCache {
     }
 
     blob(Offset(w * 0.14, h * 0.12), 250, ExcelColors.brandMagenta,
-        isDark ? 0.34 : 0.28);
+        isDark ? 0.15 : 0.28);
     blob(Offset(w * 0.88, h * 0.26), 235, const Color(0xFFFC5929),
-        isDark ? 0.30 : 0.24);
+        isDark ? 0.11 : 0.24);
     blob(Offset(w * 0.78, h * 0.60), 215, const Color(0xFF7C3AED),
-        isDark ? 0.24 : 0.18);
+        isDark ? 0.11 : 0.18);
     blob(Offset(w * 0.20, h * 0.86), 235, ExcelColors.brandTeal,
-        isDark ? 0.28 : 0.23);
+        isDark ? 0.13 : 0.23);
 
     // Watermark baked directly into texture (zero runtime ClipRect/Opacity)
     if (logoImg != null) {
@@ -213,7 +213,7 @@ class ExcelBackgroundCache {
     // Surface veil
     canvas.drawRect(
       rect,
-      Paint()..color = surfaceColor.withValues(alpha: isDark ? 0.36 : 0.32),
+      Paint()..color = surfaceColor.withValues(alpha: isDark ? 0.62 : 0.32),
     );
 
     final sharpPic = recorder.endRecording();
@@ -356,7 +356,7 @@ class _ExcelAmbientBackgroundState extends State<ExcelAmbientBackground> {
                   children: [
                     ColoredBox(color: scheme.surface),
                     Opacity(
-                      opacity: isDark ? 0.44 : 0.58,
+                      opacity: isDark ? 0.24 : 0.58,
                       child: Image.asset(
                         isDark
                             ? 'assets/images/multiverse_bg_dark.jpg'

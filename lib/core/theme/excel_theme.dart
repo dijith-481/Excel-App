@@ -61,18 +61,18 @@ class ExcelSurfaceTokens extends ThemeExtension<ExcelSurfaceTokens> {
   /// Dark mode: deep translucent obsidian with subtle Multiverse tint.
   factory ExcelSurfaceTokens.dark() {
     final tintedObsidian = Color.lerp(
-      const Color(0xFF282334),
+      const Color(0xFF15121D),
       ExcelColors.brandMagenta,
-      0.08,
+      0.06,
     )!;
     return ExcelSurfaceTokens(
-      glassNavBackground: tintedObsidian.withValues(alpha: 0.54),
-      glassNavBorder: Colors.white.withValues(alpha: 0.16),
+      glassNavBackground: tintedObsidian.withValues(alpha: 0.68),
+      glassNavBorder: Colors.white.withValues(alpha: 0.12),
       glassNavActivePill: ExcelColors.darkScheme.primary.withValues(alpha: 0.22),
       glassNavActiveContent: ExcelColors.darkScheme.primary,
       glassNavInactiveContent: ExcelColors.darkScheme.onSurfaceVariant,
-      glassCardBackground: tintedObsidian.withValues(alpha: 0.62),
-      glassCardBorder: Colors.white.withValues(alpha: 0.14),
+      glassCardBackground: tintedObsidian.withValues(alpha: 0.72),
+      glassCardBorder: Colors.white.withValues(alpha: 0.10),
       onboardingBase: ExcelColors.darkScheme.surface,
       flutedHighlight: Colors.white.withValues(alpha: 0.06),
       flutedShadow: Colors.black.withValues(alpha: 0.20),

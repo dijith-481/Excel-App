@@ -1445,6 +1445,52 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
             final expandT = ((extent - 0.58) / 0.42).clamp(0.0, 1.0);
             final pullDownT = ((0.58 - extent) / 0.34).clamp(0.0, 1.0);
             final radius = _teamExpanded ? 30.0 : 38.0;
+            final isReg = _liveRegistered || widget.isRegistered;
+            final isEndedOrClosed =
+                !isReg && (widget.isEnded || widget.isRegistrationClosed);
+            final isOpenEntry = !isReg && !isEndedOrClosed && !widget.needRegistration;
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final scheme = context.excelColors;
+
+            final Color ctaBg = isEndedOrClosed
+                ? (isDark ? const Color(0xFF23212D) : const Color(0xFFE7E3EE))
+                : (isOpenEntry
+                    ? Color.lerp(
+                        isDark ? const Color(0xFF1A1822) : Colors.white,
+                        widget.accent,
+                        isDark ? 0.22 : 0.14,
+                      )!
+                    : widget.accent);
+            final Color ctaTitleColor = isEndedOrClosed
+                ? scheme.onSurfaceVariant
+                : (isOpenEntry ? widget.accent : Colors.white);
+            final Color ctaSubtitleColor = isEndedOrClosed
+                ? scheme.onSurfaceVariant.withValues(alpha: 0.72)
+                : (isOpenEntry
+                    ? scheme.onSurfaceVariant
+                    : Colors.white.withValues(alpha: 0.90));
+            final Border? ctaBorder = isEndedOrClosed
+                ? Border.all(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: isDark ? 0.12 : 0.08),
+                    width: 1.0,
+                  )
+                : (isOpenEntry
+                    ? Border.all(
+                        color: widget.accent.withValues(alpha: 0.35),
+                        width: 1.1,
+                      )
+                    : null);
+            final Color trailingBg = isEndedOrClosed
+                ? (isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06))
+                : (isOpenEntry
+                    ? widget.accent.withValues(alpha: 0.16)
+                    : Colors.white);
+            final Color trailingIconColor = isEndedOrClosed
+                ? scheme.onSurfaceVariant
+                : widget.accent;
 
             return Opacity(
               opacity: (riseT * (1.0 - pullDownT)).clamp(0.0, 1.0),
@@ -1453,7 +1499,11 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(radius),
                   child: Container(
-                    color: widget.accent,
+                    decoration: BoxDecoration(
+                      color: ctaBg,
+                      borderRadius: BorderRadius.circular(radius),
+                      border: ctaBorder,
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1555,7 +1605,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                 slnt: -4,
                                                 letterSpacing: -0.5,
                                                 height: 1.05,
-                                                color: Colors.white,
+                                                color: ctaTitleColor,
                                               ),
                                             ),
                                             const SizedBox(height: 2),
@@ -1571,30 +1621,35 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                           : (_isLoadingTeam
                                                               ? 'Fetching your team code & members…'
                                                               : 'You are registered for this event'))
-                                                      : () {
-                                                          final hasFee = widget
-                                                                  .feeLabel
-                                                                  .trim()
-                                                                  .isNotEmpty &&
-                                                              widget.feeLabel !=
-                                                                  '₹0';
-                                                          final hasPrize = widget
-                                                                  .prizeLabel
-                                                                  .trim()
-                                                                  .isNotEmpty &&
-                                                              widget.prizeLabel
-                                                                      .toLowerCase() !=
-                                                                  'free';
-                                                          final feePart = hasFee
-                                                              ? 'Fee ${widget.feeLabel}'
-                                                              : 'Entry Free';
-                                                          return hasPrize
-                                                              ? '$feePart  •  ${widget.prizeLabel} Pool'
-                                                              : feePart;
-                                                        }(),
+                                                      : widget.isEnded
+                                                          ? 'This event has concluded'
+                                                          : widget.isRegistrationClosed
+                                                              ? 'Registrations are now closed'
+                                                              : !widget.needRegistration
+                                                                  ? 'No registration required'
+                                                                  : () {
+                                                                      final hasFee = widget
+                                                                              .feeLabel
+                                                                              .trim()
+                                                                              .isNotEmpty &&
+                                                                          widget.feeLabel !=
+                                                                              '₹0';
+                                                                      final hasPrize = widget
+                                                                              .prizeLabel
+                                                                              .trim()
+                                                                              .isNotEmpty &&
+                                                                          widget.prizeLabel
+                                                                                  .toLowerCase() !=
+                                                                              'free';
+                                                                      final feePart = hasFee
+                                                                          ? 'Fee ${widget.feeLabel}'
+                                                                          : 'Entry Free';
+                                                                      return hasPrize
+                                                                          ? '$feePart  •  ${widget.prizeLabel} Pool'
+                                                                          : feePart;
+                                                                    }(),
                                               style: ExcelTypography.labelSm(
-                                                color: Colors.white
-                                                    .withValues(alpha: 0.90),
+                                                color: ctaSubtitleColor,
                                               ).copyWith(
                                                 fontSize: lerpDouble(
                                                   11.5,
@@ -1707,9 +1762,9 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                         width: lerpDouble(46.0, 52.0, expandT)!,
                                         height:
                                             lerpDouble(46.0, 52.0, expandT)!,
-                                        decoration: const BoxDecoration(
+                                        decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: Colors.white,
+                                          color: trailingBg,
                                         ),
                                         child: Center(
                                           child: (widget.isLoading ||
@@ -1721,7 +1776,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                   child:
                                                       CircularProgressIndicator(
                                                     strokeWidth: 2,
-                                                    color: widget.accent,
+                                                    color: trailingIconColor,
                                                   ),
                                                 )
                                               : AnimatedSwitcher(
@@ -1735,8 +1790,7 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                     child: child,
                                                   ),
                                                   child: Icon(
-                                                    (_liveRegistered ||
-                                                            widget.isRegistered)
+                                                    isReg
                                                         ? (_teamDetails != null
                                                             ? (_teamExpanded
                                                                 ? Icons
@@ -1744,12 +1798,23 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                                                 : Icons
                                                                     .keyboard_arrow_up_rounded)
                                                             : Icons.check_rounded)
-                                                        : Icons
-                                                            .arrow_forward_rounded,
+                                                        : widget.isEnded
+                                                            ? Icons
+                                                                .event_busy_rounded
+                                                            : widget
+                                                                    .isRegistrationClosed
+                                                                ? Icons
+                                                                    .lock_outline_rounded
+                                                                : !widget
+                                                                        .needRegistration
+                                                                    ? Icons
+                                                                        .check_circle_outline_rounded
+                                                                    : Icons
+                                                                        .arrow_forward_rounded,
                                                     key: ValueKey(
-                                                      'cta-icon-$_teamExpanded-$_liveRegistered-${_teamDetails != null}',
+                                                      'cta-icon-$_teamExpanded-$isReg-${widget.isEnded}-${widget.isRegistrationClosed}-${widget.needRegistration}-${_teamDetails != null}',
                                                     ),
-                                                    color: widget.accent,
+                                                    color: trailingIconColor,
                                                     size: lerpDouble(
                                                       22.0,
                                                       24.0,
@@ -1961,39 +2026,6 @@ class _EventDetailSheetLayoutState extends State<_EventDetailSheetLayout>
                                 Icons.chevron_left_rounded,
                                 color: scheme.onSurface,
                                 size: 26,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: ExcelSpacing.pageMargin,
-                    top: topPad + 10,
-                    child: Opacity(
-                      opacity: overlayAlpha,
-                      child: Material(
-                        color: btnFill,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => showEventQrDialog(
-                            context,
-                            eventId: widget.eventId,
-                            eventName: widget.name,
-                            accent: widget.accent,
-                            teamCode: _teamDetails?['id']?.toString(),
-                          ),
-                          child: SizedBox(
-                            width: 42,
-                            height: 42,
-                            child: Center(
-                              child: HugeIcon(
-                                icon: HugeIcons.strokeRoundedQrCode,
-                                color: scheme.onSurface,
-                                size: 20,
-                                strokeWidth: 2.1,
                               ),
                             ),
                           ),
